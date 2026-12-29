@@ -1,0 +1,6 @@
+{
+  "name": "مكتبة الجمال - نظام المبيعات والحسابات",
+  "description": "نظام إدارة مكتبة الجمال للمبيعات اليومية وحسابات العملاء والأقساط والموردين وكشف النواقص والمصروفات والأرباح.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

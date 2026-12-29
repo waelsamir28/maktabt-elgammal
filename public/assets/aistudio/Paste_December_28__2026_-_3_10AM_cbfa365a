@@ -1,0 +1,1388 @@
+import sys
+import os
+import shutil
+import sqlite3
+from datetime import datetime
+from PyQt6.QtWidgets import (
+    QApplication, QMainWindow, QWidget, QVBoxLayout, QHBoxLayout,
+    QLabel, QPushButton, QLineEdit, QTableWidget, QTableWidgetItem,
+    QHeaderView, QStackedWidget, QFrame, QComboBox, QMessageBox,
+    QFileDialog, QDialog, QFormLayout, QDoubleSpinBox, QSpinBox,
+    QDateEdit, QAbstractItemView
+)
+from PyQt6.QtCore import Qt, QDate, QSize
+from PyQt6.QtGui import QFont, QColor, QTextDocument, QPageSize
+from PyQt6.QtPrintSupport import QPrinter, QPrintDialog
+
+# =====================================================================
+# 1. طبقة قاعدة البيانات المدمجة (SQLite Database Manager)
+# =====================================================================
+class DatabaseManager:
+    def __init__(self, db_name="maktabat_elgamal.db"):
+        self.db_name = db_name
+        self.conn = sqlite3.connect(self.db_name)
+        self.conn.row_factory = sqlite3.Row
+        self.create_tables()
+
+    def create_tables(self):
+        cursor = self.conn.cursor()
+        
+        # جدول العملاء (الأقساط المفتوحة)
+        cursor.execute("""
+            CREATE TABLE IF NOT EXISTS customers (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                name TEXT NOT NULL UNIQUE,
+                phone TEXT
+            )
+        """)
+
+        # جدول حركات العملاء (مشتريات آجلة + دفعات سداد)
+        cursor.execute("""
+            CREATE TABLE IF NOT EXISTS customer_transactions (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                customer_id INTEGER NOT NULL,
+                trans_type TEXT NOT NULL, -- 'sale' أو 'payment'
+                description TEXT,
+                amount REAL NOT NULL,
+                trans_date TEXT NOT NULL,
+                FOREIGN KEY (customer_id) REFERENCES customers(id) ON DELETE CASCADE
+            )
+        """)
+
+        # جدول المبيعات اليومية (البيع الفرداني المرن بدون قيود جرد)
+        cursor.execute("""
+            CREATE TABLE IF NOT EXISTS sales (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                item_name TEXT NOT NULL,
+                qty REAL NOT NULL DEFAULT 1,
+                unit_price REAL NOT NULL,
+                est_cost REAL NOT NULL DEFAULT 0,
+                total_price REAL NOT NULL,
+                payment_type TEXT NOT NULL, -- 'نقداً' أو 'آجل'
+                customer_id INTEGER,
+                notes TEXT,
+                sale_date TEXT NOT NULL,
+                FOREIGN KEY (customer_id) REFERENCES customers(id)
+            )
+        """)
+
+        # جدول الموردين (التجار)
+        cursor.execute("""
+            CREATE TABLE IF NOT EXISTS suppliers (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                name TEXT NOT NULL UNIQUE,
+                category TEXT,
+                phone TEXT
+            )
+        """)
+
+        # جدول حركات الموردين (فواتير بضاعة + دفعات سداد)
+        cursor.execute("""
+            CREATE TABLE IF NOT EXISTS supplier_transactions (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                supplier_id INTEGER NOT NULL,
+                trans_type TEXT NOT NULL, -- 'invoice' أو 'payment'
+                description TEXT,
+                amount REAL NOT NULL,
+                trans_date TEXT NOT NULL,
+                FOREIGN KEY (supplier_id) REFERENCES suppliers(id) ON DELETE CASCADE
+            )
+        """)
+
+        # جدول النواقص (كشف الطلبات سطر بسطر)
+        cursor.execute("""
+            CREATE TABLE IF NOT EXISTS shortages (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                item_name TEXT NOT NULL,
+                notes TEXT,
+                added_date TEXT NOT NULL
+            )
+        """)
+
+        # جدول المصروفات اليومية
+        cursor.execute("""
+            CREATE TABLE IF NOT EXISTS expenses (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                reason TEXT NOT NULL,
+                amount REAL NOT NULL,
+                expense_date TEXT NOT NULL
+            )
+        """)
+
+        self.conn.commit()
+
+    def execute(self, query, params=()):
+        cursor = self.conn.cursor()
+        cursor.execute(query, params)
+        self.conn.commit()
+        return cursor
+
+    def fetch_all(self, query, params=()):
+        cursor = self.conn.cursor()
+        cursor.execute(query, params)
+        return cursor.fetchall()
+
+    def fetch_one(self, query, params=()):
+        cursor = self.conn.cursor()
+        cursor.execute(query, params)
+        return cursor.fetchone()
+
+
+# =====================================================================
+# 2. ملف التصميم والألوان (ERP Navy & Sky Blue Theme - QSS)
+# =====================================================================
+ERP_STYLESHEET = """
+QMainWindow, QDialog {
+    background-color: #F4F6F9;
+    font-family: 'Segoe UI', 'Tahoma', 'Arial';
+}
+
+/* الشريط العلوي الرئيسي (Navy Blue) */
+#TopNavBar {
+    background-color: #1B365D;
+    border-bottom: 2px solid #102442;
+}
+#BrandLabel {
+    color: #FFFFFF;
+    font-size: 20px;
+    font-weight: bold;
+    padding: 5px 15px;
+}
+QPushButton#NavBtn {
+    background-color: transparent;
+    color: #E2E8F0;
+    border: none;
+    padding: 12px 18px;
+    font-size: 14px;
+    font-weight: bold;
+    border-bottom: 3px solid transparent;
+}
+QPushButton#NavBtn:hover {
+    background-color: #244678;
+    color: #FFFFFF;
+}
+QPushButton#NavBtn[active="true"] {
+    background-color: #2B6CB0;
+    color: #FFFFFF;
+    border-bottom: 3px solid #63B3ED;
+}
+QPushButton#BackupBtn {
+    background-color: #2B6CB0;
+    color: #FFFFFF;
+    border-radius: 5px;
+    padding: 7px 14px;
+    font-size: 13px;
+    font-weight: bold;
+}
+QPushButton#BackupBtn:hover {
+    background-color: #3182CE;
+}
+
+/* شريط عنوان الشاشة الفرعي (Sub-Header Bar) */
+#SubHeaderBar {
+    background-color: #2B6CB0;
+    border-radius: 6px;
+}
+#SubHeaderTitle {
+    color: #FFFFFF;
+    font-size: 16px;
+    font-weight: bold;
+}
+#SubHeaderDate {
+    color: #EBF8FF;
+    font-size: 13px;
+}
+
+/* البطاقات البيضاء (White Form Cards) */
+QFrame#CardFrame {
+    background-color: #FFFFFF;
+    border: 1px solid #E2E8F0;
+    border-radius: 8px;
+}
+
+QLabel {
+    color: #1E293B;
+    font-size: 13px;
+    font-weight: bold;
+}
+
+QLineEdit, QComboBox, QSpinBox, QDoubleSpinBox, QDateEdit {
+    background-color: #FFFFFF;
+    border: 1px solid #CBD5E1;
+    border-radius: 5px;
+    padding: 6px 10px;
+    font-size: 13px;
+    color: #0F172A;
+    min-height: 24px;
+}
+QLineEdit:focus, QComboBox:focus, QSpinBox:focus, QDoubleSpinBox:focus, QDateEdit:focus {
+    border: 2px solid #2B6CB0;
+    background-color: #F8FAFC;
+}
+
+/* أزرار التبديل بين نقداً وآجل */
+QPushButton#PayToggleBtn {
+    background-color: #E2E8F0;
+    color: #334155;
+    border: 1px solid #CBD5E1;
+    border-radius: 5px;
+    padding: 7px 18px;
+    font-size: 13px;
+    font-weight: bold;
+}
+QPushButton#PayToggleBtn[selected="true"] {
+    background-color: #1B365D;
+    color: #FFFFFF;
+    border: 1px solid #1B365D;
+}
+
+/* الجداول التفاعلية (ERP Data Grid) */
+QTableWidget {
+    background-color: #FFFFFF;
+    alternate-background-color: #F8FAFC;
+    gridline-color: #E2E8F0;
+    border: 1px solid #CBD5E1;
+    border-radius: 6px;
+    font-size: 13px;
+    color: #1E293B;
+    selection-background-color: #EBF8FF;
+    selection-color: #1B365D;
+}
+QHeaderView::section {
+    background-color: #EBF8FF;
+    color: #1B365D;
+    font-weight: bold;
+    font-size: 13px;
+    padding: 8px;
+    border: none;
+    border-bottom: 2px solid #BEE3F8;
+    border-right: 1px solid #E2E8F0;
+}
+
+/* بطاقات الإجماليات السفلية */
+QFrame#SummaryBoxLight {
+    background-color: #FFFFFF;
+    border: 1px solid #CBD5E1;
+    border-radius: 6px;
+}
+QFrame#SummaryBoxNavy {
+    background-color: #1B365D;
+    border-radius: 6px;
+}
+QLabel#SummaryTitleLight {
+    color: #64748B;
+    font-size: 12px;
+}
+QLabel#SummaryValueLight {
+    color: #1B365D;
+    font-size: 18px;
+    font-weight: bold;
+}
+QLabel#SummaryTitleNavy {
+    color: #BEE3F8;
+    font-size: 12px;
+}
+QLabel#SummaryValueNavy {
+    color: #FFFFFF;
+    font-size: 20px;
+    font-weight: bold;
+}
+
+/* شريط الأزرار السفلي الموحد */
+QPushButton#ActionPrimary {
+    background-color: #1B365D;
+    color: #FFFFFF;
+    border-radius: 5px;
+    padding: 8px 18px;
+    font-size: 13px;
+    font-weight: bold;
+}
+QPushButton#ActionPrimary:hover {
+    background-color: #2B6CB0;
+}
+QPushButton#ActionSecondary {
+    background-color: #FFFFFF;
+    color: #1B365D;
+    border: 1px solid #CBD5E1;
+    border-radius: 5px;
+    padding: 8px 16px;
+    font-size: 13px;
+    font-weight: bold;
+}
+QPushButton#ActionSecondary:hover {
+    background-color: #EBF8FF;
+    border-color: #2B6CB0;
+}
+QPushButton#ActionDanger {
+    background-color: #FFF5F5;
+    color: #C53030;
+    border: 1px solid #FEB2B2;
+    border-radius: 5px;
+    padding: 8px 16px;
+    font-size: 13px;
+    font-weight: bold;
+}
+QPushButton#ActionDanger:hover {
+    background-color: #FED7D7;
+}
+"""
+
+
+# =====================================================================
+# 3. نوافذ فرعية مساعدة (كشف حساب عميل / إضافة عميل سريع)
+# =====================================================================
+class StatementDialog(QDialog):
+    """نافذة عرض كشف حساب تفصيلي لعميل أو مورد"""
+    def __init__(self, title, rows, parent=None):
+        super().__init__(parent)
+        self.setWindowTitle(title)
+        self.resize(650, 420)
+        self.setLayoutDirection(Qt.LayoutDirection.RightToLeft)
+
+        layout = QVBoxLayout(self)
+        header = QLabel(title)
+        header.setStyleSheet("font-size: 16px; color: #1B365D; padding: 5px;")
+        layout.addWidget(header)
+
+        table = QTableWidget(len(rows), 4)
+        table.setHorizontalHeaderLabels(["التاريخ", "نوع الحركة", "البيان / التفاصيل", "المبلغ"])
+        table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
+        table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
+
+        for idx, r in enumerate(rows):
+            table.setItem(idx, 0, QTableWidgetItem(r[0]))
+            table.setItem(idx, 1, QTableWidgetItem(r[1]))
+            table.setItem(idx, 2, QTableWidgetItem(r[2] or "-"))
+            amt_item = QTableWidgetItem(f"{r[3]:,.2f} ج.م")
+            amt_item.setForeground(QColor("#C53030" if "مشتريات" in r[1] or "فاتورة" in r[1] else "#2F855A"))
+            table.setItem(idx, 3, amt_item)
+
+        layout.addWidget(table)
+        close_btn = QPushButton("إغلاق")
+        close_btn.setObjectName("ActionSecondary")
+        close_btn.clicked.connect(self.accept)
+        layout.addWidget(close_btn, alignment=Qt.AlignmentFlag.AlignLeft)
+
+
+# =====================================================================
+# 4. شاشات النظام الخمسة
+# =====================================================================
+
+class SalesPage(QWidget):
+    """الشاشة 1: المبيعات والكاشير اليومي (بيع فرداني مرن)"""
+    def __init__(self, db: DatabaseManager):
+        super().__init__()
+        self.db = db
+        self.payment_mode = "نقداً"
+        self.init_ui()
+        self.load_customers()
+        self.load_sales()
+
+    def init_ui(self):
+        main_layout = QVBoxLayout(self)
+        main_layout.setSpacing(10)
+
+        # شريط عنوان الشاشة الفرعي
+        sub_bar = QFrame()
+        sub_bar.setObjectName("SubHeaderBar")
+        sub_layout = QHBoxLayout(sub_bar)
+        title = QLabel("🛒 فاتورة المبيعات اليومية والكاشير السريع (بيع قطاعي / خدمات)")
+        title.setObjectName("SubHeaderTitle")
+        self.date_filter = QDateEdit(QDate.currentDate())
+        self.date_filter.setCalendarPopup(True)
+        self.date_filter.setDisplayFormat("yyyy-MM-dd")
+        self.date_filter.dateChanged.connect(self.load_sales)
+        sub_layout.addWidget(title)
+        sub_layout.addStretch()
+        lbl_d = QLabel("تاريخ اليومية:")
+        lbl_d.setStyleSheet("color: white;")
+        sub_layout.addWidget(lbl_d)
+        sub_layout.addWidget(self.date_filter)
+        main_layout.addWidget(sub_bar)
+
+        # بطاقة الإدخال السريع العلوية
+        form_card = QFrame()
+        form_card.setObjectName("CardFrame")
+        form_layout = QVBoxLayout(form_card)
+
+        # الصف الأول: نوع الدفع والعميل
+        row1 = QHBoxLayout()
+        row1.addWidget(QLabel("طريقة الدفع:"))
+        self.btn_cash = QPushButton("نقداً (كاش)")
+        self.btn_cash.setObjectName("PayToggleBtn")
+        self.btn_cash.setProperty("selected", "true")
+        self.btn_cash.clicked.connect(lambda: self.set_payment_mode("نقداً"))
+
+        self.btn_credit = QPushButton("آجل / قسط على عميل")
+        self.btn_credit.setObjectName("PayToggleBtn")
+        self.btn_credit.setProperty("selected", "false")
+        self.btn_credit.clicked.connect(lambda: self.set_payment_mode("آجل"))
+
+        row1.addWidget(self.btn_cash)
+        row1.addWidget(self.btn_credit)
+        row1.addSpacing(20)
+
+        row1.addWidget(QLabel("اسم العميل (للآجل):"))
+        self.customer_combo = QComboBox()
+        self.customer_combo.setEditable(True)
+        self.customer_combo.setMinimumWidth(200)
+        self.customer_combo.setEnabled(False)
+        self.customer_combo.setPlaceholderText("اختر أو اكتب اسم عميل جديد...")
+        row1.addWidget(self.customer_combo)
+        row1.addStretch()
+        form_layout.addLayout(row1)
+
+        # الصف الثاني: إدخال الصنف السريع بالكيبورد
+        row2 = QHBoxLayout()
+        self.item_input = QLineEdit()
+        self.item_input.setPlaceholderText("اسم الصنف أو الخدمة (مثال: قلم أزرق، تصوير ورق، شراب قطن...)")
+        self.item_input.setMinimumWidth(260)
+
+        self.qty_input = QDoubleSpinBox()
+        self.qty_input.setRange(0.1, 10000)
+        self.qty_input.setValue(1)
+        self.qty_input.setPrefix("الكمية: ")
+
+        self.price_input = QDoubleSpinBox()
+        self.price_input.setRange(0, 1000000)
+        self.price_input.setPrefix("سعر الوحدة: ")
+
+        self.cost_input = QDoubleSpinBox()
+        self.cost_input.setRange(0, 1000000)
+        self.cost_input.setPrefix("التكلفة التقديرية: ")
+
+        self.notes_input = QLineEdit()
+        self.notes_input.setPlaceholderText("ملاحظات (اختياري)")
+
+        # الضغط على Enter يضيف الصنف مباشرة
+        self.item_input.returnPressed.connect(self.add_sale)
+        self.price_input.editingFinished.connect(lambda: None)
+        self.notes_input.returnPressed.connect(self.add_sale)
+
+        row2.addWidget(self.item_input, 3)
+        row2.addWidget(self.qty_input, 1)
+        row2.addWidget(self.price_input, 1)
+        row2.addWidget(self.cost_input, 1)
+        row2.addWidget(self.notes_input, 2)
+        form_layout.addLayout(row2)
+        main_layout.addWidget(form_card)
+
+        # الجدول الأوسط لمبيعات اليوم
+        self.table = QTableWidget(0, 8)
+        self.table.setHorizontalHeaderLabels([
+            "م", "الصنف / الخدمة", "الكمية", "سعر البيع", "الإجمالي", "التكلفة التقديرية", "طريقة الدفع / العميل", "ملاحظات"
+        ])
+        self.table.horizontalHeader().setSectionResizeMode(1, QHeaderView.ResizeMode.Stretch)
+        self.table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
+        self.table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
+        self.table.setAlternatingRowColors(True)
+        main_layout.addWidget(self.table)
+
+        # شريط الإجماليات والأزرار السفلي
+        bottom_card = QFrame()
+        bottom_card.setObjectName("CardFrame")
+        bottom_layout = QHBoxLayout(bottom_card)
+
+        self.lbl_cash_total = self.create_summary_box(bottom_layout, "مبيعات الكاش (نقداً)", "0.00 ج.م", False)
+        self.lbl_credit_total = self.create_summary_box(bottom_layout, "مبيعات الآجل (أقساط)", "0.00 ج.م", False)
+        self.lbl_profit_total = self.create_summary_box(bottom_layout, "صافي ربح المبيعات", "0.00 ج.م", False)
+        self.lbl_grand_total = self.create_summary_box(bottom_layout, "إجمالي مبيعات اليوم", "0.00 ج.م", True)
+
+        bottom_layout.addStretch()
+
+        btn_add = QPushButton(" + إضافة وتسجيل البيع ")
+        btn_add.setObjectName("ActionPrimary")
+        btn_add.clicked.connect(self.add_sale)
+
+        btn_del = QPushButton(" 🗑 حذف السطر المحدد ")
+        btn_del.setObjectName("ActionDanger")
+        btn_del.clicked.connect(self.delete_selected_sale)
+
+        bottom_layout.addWidget(btn_add)
+        bottom_layout.addWidget(btn_del)
+        main_layout.addWidget(bottom_card)
+
+    def create_summary_box(self, parent_layout, title_text, val_text, is_navy):
+        box = QFrame()
+        box.setObjectName("SummaryBoxNavy" if is_navy else "SummaryBoxLight")
+        box.setMinimumWidth(155)
+        vbox = QVBoxLayout(box)
+        vbox.setContentsMargins(12, 8, 12, 8)
+        t = QLabel(title_text)
+        t.setObjectName("SummaryTitleNavy" if is_navy else "SummaryTitleLight")
+        v = QLabel(val_text)
+        v.setObjectName("SummaryValueNavy" if is_navy else "SummaryValueLight")
+        vbox.addWidget(t)
+        vbox.addWidget(v)
+        parent_layout.addWidget(box)
+        return v
+
+    def set_payment_mode(self, mode):
+        self.payment_mode = mode
+        self.btn_cash.setProperty("selected", "true" if mode == "نقداً" else "false")
+        self.btn_credit.setProperty("selected", "true" if mode == "آجل" else "false")
+        self.btn_cash.style().unpolish(self.btn_cash)
+        self.btn_cash.style().polish(self.btn_cash)
+        self.btn_credit.style().unpolish(self.btn_credit)
+        self.btn_credit.style().polish(self.btn_credit)
+        self.customer_combo.setEnabled(mode == "آجل")
+
+    def load_customers(self):
+        current_text = self.customer_combo.currentText()
+        self.customer_combo.clear()
+        rows = self.db.fetch_all("SELECT id, name FROM customers ORDER BY name")
+        for r in rows:
+            self.customer_combo.addItem(r["name"], r["id"])
+        self.customer_combo.setCurrentText(current_text)
+
+    def add_sale(self):
+        item_name = self.item_input.text().strip()
+        if not item_name:
+            QMessageBox.warning(self, "تنبيه", "يرجى كتابة اسم الصنف أو الخدمة أولاً.")
+            self.item_input.setFocus()
+            return
+
+        qty = self.qty_input.value()
+        unit_price = self.price_input.value()
+        if unit_price <= 0:
+            QMessageBox.warning(self, "تنبيه", "يرجى إدخال سعر البيع.")
+            self.price_input.setFocus()
+            return
+
+        est_cost = self.cost_input.value()
+        total_price = qty * unit_price
+        sale_date = self.date_filter.date().toString("yyyy-MM-dd")
+        notes = self.notes_input.text().strip()
+
+        customer_id = None
+        if self.payment_mode == "آجل":
+            cust_name = self.customer_combo.currentText().strip()
+            if not cust_name:
+                QMessageBox.warning(self, "تنبيه", "يرجى اختيار أو كتابة اسم العميل للبيع الآجل.")
+                return
+            cust = self.db.fetch_one("SELECT id FROM customers WHERE name = ?", (cust_name,))
+            if cust:
+                customer_id = cust["id"]
+            else:
+                cur = self.db.execute("INSERT INTO customers (name, phone) VALUES (?, '')", (cust_name,))
+                customer_id = cur.lastrowid
+                self.load_customers()
+
+            # تسجيل المبلغ في كشف حساب العميل
+            self.db.execute(
+                "INSERT INTO customer_transactions (customer_id, trans_type, description, amount, trans_date) VALUES (?, 'sale', ?, ?, ?)",
+                (customer_id, f"{item_name} (الكمية: {qty})", total_price, sale_date)
+            )
+
+        self.db.execute(
+            """INSERT INTO sales (item_name, qty, unit_price, est_cost, total_price, payment_type, customer_id, notes, sale_date)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+            (item_name, qty, unit_price, est_cost, total_price, self.payment_mode, customer_id, notes, sale_date)
+        )
+
+        # تفريغ الحقول للعملية التالية بسرعة
+        self.item_input.clear()
+        self.qty_input.setValue(1)
+        self.price_input.setValue(0)
+        self.cost_input.setValue(0)
+        self.notes_input.clear()
+        self.item_input.setFocus()
+        self.load_sales()
+
+    def load_sales(self):
+        sale_date = self.date_filter.date().toString("yyyy-MM-dd")
+        rows = self.db.fetch_all("""
+            SELECT s.*, c.name as cust_name
+            FROM sales s
+            LEFT JOIN customers c ON s.customer_id = c.id
+            WHERE s.sale_date = ?
+            ORDER BY s.id DESC
+        """, (sale_date,))
+
+        self.table.setRowCount(len(rows))
+        cash_sum = 0.0
+        credit_sum = 0.0
+        cost_sum = 0.0
+
+        for idx, r in enumerate(rows):
+            id_item = QTableWidgetItem(str(r["id"]))
+            id_item.setData(Qt.ItemDataRole.UserRole, r["id"])
+            self.table.setItem(idx, 0, id_item)
+            self.table.setItem(idx, 1, QTableWidgetItem(r["item_name"]))
+            self.table.setItem(idx, 2, QTableWidgetItem(f"{r['qty']:g}"))
+            self.table.setItem(idx, 3, QTableWidgetItem(f"{r['unit_price']:,.2f}"))
+            self.table.setItem(idx, 4, QTableWidgetItem(f"{r['total_price']:,.2f}"))
+            self.table.setItem(idx, 5, QTableWidgetItem(f"{r['est_cost']:,.2f}"))
+
+            pay_label = "نقداً" if r["payment_type"] == "نقداً" else f"آجل ({r['cust_name']})"
+            pay_item = QTableWidgetItem(pay_label)
+            if r["payment_type"] == "آجل":
+                pay_item.setForeground(QColor("#C53030"))
+            self.table.setItem(idx, 6, pay_item)
+            self.table.setItem(idx, 7, QTableWidgetItem(r["notes"] or ""))
+
+            if r["payment_type"] == "نقداً":
+                cash_sum += r["total_price"]
+            else:
+                credit_sum += r["total_price"]
+            cost_sum += (r["est_cost"] * r["qty"])
+
+        total_sales = cash_sum + credit_sum
+        profit = total_sales - cost_sum
+
+        self.lbl_cash_total.setText(f"{cash_sum:,.2f} ج.م")
+        self.lbl_credit_total.setText(f"{credit_sum:,.2f} ج.م")
+        self.lbl_profit_total.setText(f"{profit:,.2f} ج.م")
+        self.lbl_grand_total.setText(f"{total_sales:,.2f} ج.م")
+
+    def delete_selected_sale(self):
+        row = self.table.currentRow()
+        if row < 0:
+            QMessageBox.information(self, "تنبيه", "حدد سطراً من الجدول لحذفه.")
+            return
+        sale_id = self.table.item(row, 0).data(Qt.ItemDataRole.UserRole)
+        reply = QMessageBox.question(self, "تأكيد الحذف", "هل أنت متأكد من حذف عملية البيع المحددة؟")
+        if reply == QMessageBox.StandardButton.Yes:
+            self.db.execute("DELETE FROM sales WHERE id = ?", (sale_id,))
+            self.load_sales()
+
+
+class CustomersPage(QWidget):
+    """الشاشة 2: حسابات العملاء والأقساط المفتوحة"""
+    def __init__(self, db: DatabaseManager):
+        super().__init__()
+        self.db = db
+        self.init_ui()
+        self.load_data()
+
+    def init_ui(self):
+        layout = QVBoxLayout(self)
+
+        sub_bar = QFrame()
+        sub_bar.setObjectName("SubHeaderBar")
+        sub_l = QHBoxLayout(sub_bar)
+        t = QLabel("👥 إدارة حسابات العملاء والأقساط المفتوحة (اضغط مرتين على العميل لكشف الحساب)")
+        t.setObjectName("SubHeaderTitle")
+        sub_l.addWidget(t)
+        layout.addWidget(sub_bar)
+
+        # بطاقة إضافة عميل أو تسجيل دفعة سداد
+        card = QFrame()
+        card.setObjectName("CardFrame")
+        c_layout = QHBoxLayout(card)
+
+        self.cust_name_in = QLineEdit()
+        self.cust_name_in.setPlaceholderText("اسم العميل الجديد...")
+        self.cust_phone_in = QLineEdit()
+        self.cust_phone_in.setPlaceholderText("رقم الهاتف (اختياري)")
+        btn_new_cust = QPushButton("+ إضافة عميل")
+        btn_new_cust.setObjectName("ActionSecondary")
+        btn_new_cust.clicked.connect(self.add_customer)
+
+        c_layout.addWidget(QLabel("عميل جديد:"))
+        c_layout.addWidget(self.cust_name_in)
+        c_layout.addWidget(self.cust_phone_in)
+        c_layout.addWidget(btn_new_cust)
+        c_layout.addSpacing(25)
+
+        c_layout.addWidget(QLabel("تسجيل دفعة سداد للعميل المحدد:"))
+        self.pay_amount_in = QDoubleSpinBox()
+        self.pay_amount_in.setRange(1, 1000000)
+        self.pay_amount_in.setPrefix("المبلغ: ")
+        self.pay_note_in = QLineEdit()
+        self.pay_note_in.setPlaceholderText("ملاحظة السداد...")
+        btn_pay = QPushButton("✓ تسجيل دفعة سداد")
+        btn_pay.setObjectName("ActionPrimary")
+        btn_pay.clicked.connect(self.record_payment)
+
+        c_layout.addWidget(self.pay_amount_in)
+        c_layout.addWidget(self.pay_note_in)
+        c_layout.addWidget(btn_pay)
+        layout.addWidget(card)
+
+        self.table = QTableWidget(0, 5)
+        self.table.setHorizontalHeaderLabels(["م", "اسم العميل", "رقم الهاتف", "إجمالي المشتريات الآجلة", "إجمالي المدفوعات", ])
+        self.table.setColumnCount(6)
+        self.table.setHorizontalHeaderLabels(["م", "اسم العميل", "رقم الهاتف", "إجمالي الآجل", "إجمالي السداد", "المتبقي عليه حالياً"])
+        self.table.horizontalHeader().setSectionResizeMode(1, QHeaderView.ResizeMode.Stretch)
+        self.table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
+        self.table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
+        self.table.cellDoubleClicked.connect(self.open_statement)
+        layout.addWidget(self.table)
+
+        # شريط الإجمالي
+        bottom = QFrame()
+        bottom.setObjectName("CardFrame")
+        b_l = QHBoxLayout(bottom)
+        self.lbl_total_debt = QLabel("إجمالي الديون المستحقة عند العملاء: 0.00 ج.م")
+        self.lbl_total_debt.setStyleSheet("font-size: 16px; color: #1B365D; font-weight: bold;")
+        b_l.addWidget(self.lbl_total_debt)
+        b_l.addStretch()
+        btn_stmt = QPushButton("📄 عرض كشف حساب العميل المحدد")
+        btn_stmt.setObjectName("ActionSecondary")
+        btn_stmt.clicked.connect(self.open_statement)
+        b_l.addWidget(btn_stmt)
+        layout.addWidget(bottom)
+
+    def add_customer(self):
+        name = self.cust_name_in.text().strip()
+        if not name:
+            return
+        try:
+            self.db.execute("INSERT INTO customers (name, phone) VALUES (?, ?)", (name, self.cust_phone_in.text().strip()))
+            self.cust_name_in.clear()
+            self.cust_phone_in.clear()
+            self.load_data()
+        except sqlite3.IntegrityError:
+            QMessageBox.warning(self, "تنبيه", "هذا العميل مسجل بالفعل.")
+
+    def record_payment(self):
+        row = self.table.currentRow()
+        if row < 0:
+            QMessageBox.warning(self, "تنبيه", "يرجى تحديد العميل من الجدول أولاً.")
+            return
+        cust_id = self.table.item(row, 0).data(Qt.ItemDataRole.UserRole)
+        amount = self.pay_amount_in.value()
+        note = self.pay_note_in.text().strip() or "دفعة سداد قسط"
+        today = datetime.now().strftime("%Y-%m-%d")
+
+        self.db.execute(
+            "INSERT INTO customer_transactions (customer_id, trans_type, description, amount, trans_date) VALUES (?, 'payment', ?, ?, ?)",
+            (cust_id, note, amount, today)
+        )
+        self.pay_amount_in.setValue(0)
+        self.pay_note_in.clear()
+        self.load_data()
+        QMessageBox.information(self, "تم", "تم تسجيل دفعة السداد وتحديث رصيد العميل.")
+
+    def load_data(self):
+        customers = self.db.fetch_all("SELECT * FROM customers ORDER BY name")
+        self.table.setRowCount(len(customers))
+        total_remaining = 0.0
+
+        for idx, c in enumerate(customers):
+            sales_sum = self.db.fetch_one(
+                "SELECT COALESCE(SUM(amount), 0) as s FROM customer_transactions WHERE customer_id=? AND trans_type='sale'", (c["id"],)
+            )["s"]
+            pay_sum = self.db.fetch_one(
+                "SELECT COALESCE(SUM(amount), 0) as p FROM customer_transactions WHERE customer_id=? AND trans_type='payment'", (c["id"],)
+            )["p"]
+            rem = sales_sum - pay_sum
+            total_remaining += rem
+
+            id_it = QTableWidgetItem(str(c["id"]))
+            id_it.setData(Qt.ItemDataRole.UserRole, c["id"])
+            self.table.setItem(idx, 0, id_it)
+            self.table.setItem(idx, 1, QTableWidgetItem(c["name"]))
+            self.table.setItem(idx, 2, QTableWidgetItem(c["phone"] or "-"))
+            self.table.setItem(idx, 3, QTableWidgetItem(f"{sales_sum:,.2f}"))
+            self.table.setItem(idx, 4, QTableWidgetItem(f"{pay_sum:,.2f}"))
+            rem_it = QTableWidgetItem(f"{rem:,.2f} ج.م")
+            rem_it.setForeground(QColor("#C53030" if rem > 0 else "#2F855A"))
+            self.table.setItem(idx, 5, rem_it)
+
+        self.lbl_total_debt.setText(f"إجمالي الأقساط المستحقة عند العملاء: {total_remaining:,.2f} ج.م")
+
+    def open_statement(self):
+        row = self.table.currentRow()
+        if row < 0:
+            return
+        cust_id = self.table.item(row, 0).data(Qt.ItemDataRole.UserRole)
+        cust_name = self.table.item(row, 1).text()
+        txs = self.db.fetch_all(
+            "SELECT trans_date, trans_type, description, amount FROM customer_transactions WHERE customer_id=? ORDER BY id DESC",
+            (cust_id,)
+        )
+        formatted = [
+            (r["trans_date"], "مشتريات آجلة" if r["trans_type"] == "sale" else "دفعة سداد", r["description"], r["amount"])
+            for r in txs
+        ]
+        dlg = StatementDialog(f"كشف حساب العميل: {cust_name}", formatted, self)
+        dlg.exec()
+
+
+class SuppliersPage(QWidget):
+    """الشاشة 3: حسابات الموردين (التجار)"""
+    def __init__(self, db: DatabaseManager):
+        super().__init__()
+        self.db = db
+        self.init_ui()
+        self.load_data()
+
+    def init_ui(self):
+        layout = QVBoxLayout(self)
+
+        sub_bar = QFrame()
+        sub_bar.setObjectName("SubHeaderBar")
+        sub_l = QHBoxLayout(sub_bar)
+        t = QLabel("🚚 حسابات الموردين والتجار (ملابس داخلية، أدوات مدرسية، خردوات...)")
+        t.setObjectName("SubHeaderTitle")
+        sub_l.addWidget(t)
+        layout.addWidget(sub_bar)
+
+        card = QFrame()
+        card.setObjectName("CardFrame")
+        c_layout = QVBoxLayout(card)
+
+        r1 = QHBoxLayout()
+        self.sup_name_in = QLineEdit()
+        self.sup_name_in.setPlaceholderText("اسم المورد / التاجر...")
+        self.sup_cat_in = QLineEdit()
+        self.sup_cat_in.setPlaceholderText("التخصص (مثال: ملابس داخلية)")
+        btn_add_sup = QPushButton("+ إضافة مورد")
+        btn_add_sup.setObjectName("ActionSecondary")
+        btn_add_sup.clicked.connect(self.add_supplier)
+
+        r1.addWidget(QLabel("مورد جديد:"))
+        r1.addWidget(self.sup_name_in)
+        r1.addWidget(self.sup_cat_in)
+        r1.addWidget(btn_add_sup)
+        r1.addStretch()
+        c_layout.addLayout(r1)
+
+        r2 = QHBoxLayout()
+        r2.addWidget(QLabel("تسجيل حركة للمورد المحدد في الجدول:"))
+        self.trans_type_combo = QComboBox()
+        self.trans_type_combo.addItems(["فاتورة بضاعة مستلمة (تزيد حسابه)", "دفعة سداد نقدية للمورد (تُخصم من حسابه)"])
+        self.sup_amt_in = QDoubleSpinBox()
+        self.sup_amt_in.setRange(1, 10000000)
+        self.sup_amt_in.setPrefix("المبلغ: ")
+        self.sup_desc_in = QLineEdit()
+        self.sup_desc_in.setPlaceholderText("البيان / رقم الفاتورة...")
+        btn_save_tx = QPushButton("✓ حفظ الحركة")
+        btn_save_tx.setObjectName("ActionPrimary")
+        btn_save_tx.clicked.connect(self.add_transaction)
+
+        r2.addWidget(self.trans_type_combo)
+        r2.addWidget(self.sup_amt_in)
+        r2.addWidget(self.sup_desc_in)
+        r2.addWidget(btn_save_tx)
+        c_layout.addLayout(r2)
+
+        layout.addWidget(card)
+
+        self.table = QTableWidget(0, 6)
+        self.table.setHorizontalHeaderLabels(["م", "اسم المورد", "التخصص", "إجمالي البضاعة المستلمة", "إجمالي المسدد له", "المتبقي للمورد"])
+        self.table.horizontalHeader().setSectionResizeMode(1, QHeaderView.ResizeMode.Stretch)
+        self.table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
+        self.table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
+        self.table.cellDoubleClicked.connect(self.open_statement)
+        layout.addWidget(self.table)
+
+        bottom = QFrame()
+        bottom.setObjectName("CardFrame")
+        b_l = QHBoxLayout(bottom)
+        self.lbl_sup_total = QLabel("إجمالي المستحقات للموردين: 0.00 ج.م")
+        self.lbl_sup_total.setStyleSheet("font-size: 16px; color: #1B365D; font-weight: bold;")
+        b_l.addWidget(self.lbl_sup_total)
+        b_l.addStretch()
+        btn_stmt = QPushButton("📄 كشف حساب المورد المحدد")
+        btn_stmt.setObjectName("ActionSecondary")
+        btn_stmt.clicked.connect(self.open_statement)
+        b_l.addWidget(btn_stmt)
+        layout.addWidget(bottom)
+
+    def add_supplier(self):
+        name = self.sup_name_in.text().strip()
+        if not name:
+            return
+        try:
+            self.db.execute("INSERT INTO suppliers (name, category) VALUES (?, ?)", (name, self.sup_cat_in.text().strip()))
+            self.sup_name_in.clear()
+            self.sup_cat_in.clear()
+            self.load_data()
+        except sqlite3.IntegrityError:
+            QMessageBox.warning(self, "تنبيه", "هذا المورد مسجل بالفعل.")
+
+    def add_transaction(self):
+        row = self.table.currentRow()
+        if row < 0:
+            QMessageBox.warning(self, "تنبيه", "يرجى تحديد المورد من الجدول أولاً.")
+            return
+        sup_id = self.table.item(row, 0).data(Qt.ItemDataRole.UserRole)
+        t_type = "invoice" if self.trans_type_combo.currentIndex() == 0 else "payment"
+        amt = self.sup_amt_in.value()
+        desc = self.sup_desc_in.text().strip()
+        today = datetime.now().strftime("%Y-%m-%d")
+
+        self.db.execute(
+            "INSERT INTO supplier_transactions (supplier_id, trans_type, description, amount, trans_date) VALUES (?, ?, ?, ?, ?)",
+            (sup_id, t_type, desc, amt, today)
+        )
+        self.sup_amt_in.setValue(0)
+        self.sup_desc_in.clear()
+        self.load_data()
+
+    def load_data(self):
+        sups = self.db.fetch_all("SELECT * FROM suppliers ORDER BY name")
+        self.table.setRowCount(len(sups))
+        total_due = 0.0
+
+        for idx, s in enumerate(sups):
+            inv = self.db.fetch_one(
+                "SELECT COALESCE(SUM(amount), 0) as v FROM supplier_transactions WHERE supplier_id=? AND trans_type='invoice'", (s["id"],)
+            )["v"]
+            pay = self.db.fetch_one(
+                "SELECT COALESCE(SUM(amount), 0) as p FROM supplier_transactions WHERE supplier_id=? AND trans_type='payment'", (s["id"],)
+            )["p"]
+            rem = inv - pay
+            total_due += rem
+
+            id_it = QTableWidgetItem(str(s["id"]))
+            id_it.setData(Qt.ItemDataRole.UserRole, s["id"])
+            self.table.setItem(idx, 0, id_it)
+            self.table.setItem(idx, 1, QTableWidgetItem(s["name"]))
+            self.table.setItem(idx, 2, QTableWidgetItem(s["category"] or "-"))
+            self.table.setItem(idx, 3, QTableWidgetItem(f"{inv:,.2f}"))
+            self.table.setItem(idx, 4, QTableWidgetItem(f"{pay:,.2f}"))
+            rem_it = QTableWidgetItem(f"{rem:,.2f} ج.م")
+            rem_it.setForeground(QColor("#C53030" if rem > 0 else "#2F855A"))
+            self.table.setItem(idx, 5, rem_it)
+
+        self.lbl_sup_total.setText(f"إجمالي المبالغ المستحقة للموردين: {total_due:,.2f} ج.م")
+
+    def open_statement(self):
+        row = self.table.currentRow()
+        if row < 0:
+            return
+        sup_id = self.table.item(row, 0).data(Qt.ItemDataRole.UserRole)
+        sup_name = self.table.item(row, 1).text()
+        txs = self.db.fetch_all(
+            "SELECT trans_date, trans_type, description, amount FROM supplier_transactions WHERE supplier_id=? ORDER BY id DESC",
+            (sup_id,)
+        )
+        formatted = [
+            (r["trans_date"], "فاتورة بضاعة" if r["trans_type"] == "invoice" else "دفعة سداد", r["description"], r["amount"])
+            for r in txs
+        ]
+        dlg = StatementDialog(f"كشف حساب المورد: {sup_name}", formatted, self)
+        dlg.exec()
+
+
+class ShortagesPage(QWidget):
+    """الشاشة 4: كشف النواقص والطلبات (سطر لكل صنف + طباعة A4)"""
+    def __init__(self, db: DatabaseManager):
+        super().__init__()
+        self.db = db
+        self.init_ui()
+        self.load_shortages()
+
+    def init_ui(self):
+        layout = QVBoxLayout(self)
+
+        sub_bar = QFrame()
+        sub_bar.setObjectName("SubHeaderBar")
+        sub_l = QHBoxLayout(sub_bar)
+        t = QLabel("📋 كشف نواقص وطلبات مكتبة الجمال (سطر لكل صنف - جاهز للطباعة)")
+        t.setObjectName("SubHeaderTitle")
+        sub_l.addWidget(t)
+        layout.addWidget(sub_bar)
+
+        # بطاقة الإضافة السريعة سطر تحت سطر
+        card = QFrame()
+        card.setObjectName("CardFrame")
+        c_layout = QHBoxLayout(card)
+
+        self.item_in = QLineEdit()
+        self.item_in.setPlaceholderText("اكتب اسم الصنف الناقص واضغط Enter لإضافته كسطر جديد في الكشف...")
+        self.note_in = QLineEdit()
+        self.note_in.setPlaceholderText("الكمية المطلوبة أو ملاحظات (اختياري)...")
+
+        self.item_in.returnPressed.connect(self.add_shortage)
+        self.note_in.returnPressed.connect(self.add_shortage)
+
+        btn_add = QPushButton("+ إضافة للكشف")
+        btn_add.setObjectName("ActionPrimary")
+        btn_add.clicked.connect(self.add_shortage)
+
+        c_layout.addWidget(QLabel("الصنف الناقص:"))
+        c_layout.addWidget(self.item_in, 3)
+        c_layout.addWidget(self.note_in, 2)
+        c_layout.addWidget(btn_add)
+        layout.addWidget(card)
+
+        # جدول النواقص (سطور تحت بعضها)
+        self.table = QTableWidget(0, 4)
+        self.table.setHorizontalHeaderLabels(["رقم السطر", "اسم الصنف المطلوب", "الكمية / ملاحظات", "تاريخ الإضافة"])
+        self.table.horizontalHeader().setSectionResizeMode(1, QHeaderView.ResizeMode.Stretch)
+        self.table.horizontalHeader().setSectionResizeMode(2, QHeaderView.ResizeMode.Stretch)
+        self.table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
+        self.table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
+        self.table.setAlternatingRowColors(True)
+        layout.addWidget(self.table)
+
+        # أزرار الطباعة والحذف السفلية
+        bottom = QFrame()
+        bottom.setObjectName("CardFrame")
+        b_l = QHBoxLayout(bottom)
+
+        self.lbl_count = QLabel("عدد الأصناف في الكشف: 0")
+        b_l.addWidget(self.lbl_count)
+        b_l.addStretch()
+
+        btn_del = QPushButton("✓ تم الشراء (حذف السطر المحدد)")
+        btn_del.setObjectName("ActionSecondary")
+        btn_del.clicked.connect(self.delete_selected)
+
+        btn_clear = QPushButton("🗑 مسح الكشف بالكامل")
+        btn_clear.setObjectName("ActionDanger")
+        btn_clear.clicked.connect(self.clear_all)
+
+        btn_print = QPushButton("🖨 طباعة كشف النواقص (A4)")
+        btn_print.setObjectName("ActionPrimary")
+        btn_print.clicked.connect(self.print_shortages)
+
+        b_l.addWidget(btn_del)
+        b_l.addWidget(btn_clear)
+        b_l.addWidget(btn_print)
+        layout.addWidget(bottom)
+
+    def add_shortage(self):
+        name = self.item_in.text().strip()
+        if not name:
+            return
+        note = self.note_in.text().strip()
+        today = datetime.now().strftime("%Y-%m-%d")
+        self.db.execute("INSERT INTO shortages (item_name, notes, added_date) VALUES (?, ?, ?)", (name, note, today))
+        self.item_in.clear()
+        self.note_in.clear()
+        self.item_in.setFocus()
+        self.load_shortages()
+
+    def load_shortages(self):
+        rows = self.db.fetch_all("SELECT * FROM shortages ORDER BY id ASC")
+        self.table.setRowCount(len(rows))
+        for idx, r in enumerate(rows):
+            num_it = QTableWidgetItem(str(idx + 1))
+            num_it.setData(Qt.ItemDataRole.UserRole, r["id"])
+            self.table.setItem(idx, 0, num_it)
+            self.table.setItem(idx, 1, QTableWidgetItem(r["item_name"]))
+            self.table.setItem(idx, 2, QTableWidgetItem(r["notes"] or "-"))
+            self.table.setItem(idx, 3, QTableWidgetItem(r["added_date"]))
+        self.lbl_count.setText(f"عدد الأصناف في الكشف: {len(rows)} صنف")
+
+    def delete_selected(self):
+        row = self.table.currentRow()
+        if row < 0:
+            return
+        item_id = self.table.item(row, 0).data(Qt.ItemDataRole.UserRole)
+        self.db.execute("DELETE FROM shortages WHERE id = ?", (item_id,))
+        self.load_shortages()
+
+    def clear_all(self):
+        reply = QMessageBox.question(self, "تأكيد", "هل تريد مسح جميع النواقص من الكشف؟")
+        if reply == QMessageBox.StandardButton.Yes:
+            self.db.execute("DELETE FROM shortages")
+            self.load_shortages()
+
+    def print_shortages(self):
+        rows = self.db.fetch_all("SELECT * FROM shortages ORDER BY id ASC")
+        if not rows:
+            QMessageBox.information(self, "تنبيه", "الكشف فارغ حالياً، أضف نواقص أولاً.")
+            return
+
+        today_str = datetime.now().strftime("%Y-%m-%d  %I:%M %p")
+        table_rows_html = ""
+        for idx, r in enumerate(rows, start=1):
+            table_rows_html += f"""
+            <tr>
+                <td style="text-align:center;">{idx}</td>
+                <td style="font-weight:bold;">{r['item_name']}</td>
+                <td>{r['notes'] or ''}</td>
+                <td style="text-align:center; font-size:18px;">☐</td>
+            </tr>
+            """
+
+        html = f"""
+        <div dir="rtl" style="font-family: Tahoma, Arial; padding: 20px;">
+            <div style="text-align:center; border-bottom: 2px solid #1B365D; padding-bottom: 10px; margin-bottom: 15px;">
+                <h1 style="color:#1B365D; margin:0;">مكتبة الجمال</h1>
+                <h3 style="color:#2B6CB0; margin:5px 0;">كشف نواقص وطلبات البضاعة</h3>
+                <p style="color:#555; font-size:12px;">تاريخ الطباعة: {today_str}</p>
+            </div>
+            <table border="1" cellspacing="0" cellpadding="8" width="100%" style="border-collapse: collapse; border-color: #CBD5E1; font-size: 14px;">
+                <thead>
+                    <tr style="background-color: #EBF8FF; color: #1B365D;">
+                        <th width="8%">م</th>
+                        <th width="50%">اسم الصنف المطلوب</th>
+                        <th width="30%">الكمية / ملاحظات</th>
+                        <th width="12%">تم الشراء</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {table_rows_html}
+                </tbody>
+            </table>
+        </div>
+        """
+
+        printer = QPrinter(QPrinter.PrinterMode.HighResolution)
+        printer.setPageSize(QPageSize(QPageSize.PageSizeId.A4))
+        dialog = QPrintDialog(printer, self)
+        if dialog.exec() == QDialog.DialogCode.Accepted:
+            doc = QTextDocument()
+            doc.setHtml(html)
+            doc.print(printer)
+
+
+class ExpensesAndProfitPage(QWidget):
+    """الشاشة 5: المصروفات اليومية والملخص المالي (قائمة الدخل والأرباح)"""
+    def __init__(self, db: DatabaseManager):
+        super().__init__()
+        self.db = db
+        self.init_ui()
+        self.refresh_report()
+
+    def init_ui(self):
+        layout = QVBoxLayout(self)
+
+        sub_bar = QFrame()
+        sub_bar.setObjectName("SubHeaderBar")
+        sub_l = QHBoxLayout(sub_bar)
+        t = QLabel("📊 المصروفات اليومية والملخص المالي وصافي الأرباح")
+        t.setObjectName("SubHeaderTitle")
+
+        self.from_date = QDateEdit(QDate.currentDate())
+        self.from_date.setCalendarPopup(True)
+        self.from_date.setDisplayFormat("yyyy-MM-dd")
+        self.to_date = QDateEdit(QDate.currentDate())
+        self.to_date.setCalendarPopup(True)
+        self.to_date.setDisplayFormat("yyyy-MM-dd")
+
+        btn_filter = QPushButton("🔍 عرض التقرير")
+        btn_filter.setObjectName("ActionSecondary")
+        btn_filter.clicked.connect(self.refresh_report)
+
+        sub_l.addWidget(t)
+        sub_l.addStretch()
+        l1 = QLabel("من:")
+        l1.setStyleSheet("color:white;")
+        l2 = QLabel("إلى:")
+        l2.setStyleSheet("color:white;")
+        sub_l.addWidget(l1)
+        sub_l.addWidget(self.from_date)
+        sub_l.addWidget(l2)
+        sub_l.addWidget(self.to_date)
+        sub_l.addWidget(btn_filter)
+        layout.addWidget(sub_bar)
+
+        # بطاقة تسجيل مصروف جديد
+        exp_card = QFrame()
+        exp_card.setObjectName("CardFrame")
+        e_l = QHBoxLayout(exp_card)
+
+        self.reason_in = QLineEdit()
+        self.reason_in.setPlaceholderText("بيان المصروف (كهرباء، أكياس، مشروبات، مواصلات...)")
+        self.amt_in = QDoubleSpinBox()
+        self.amt_in.setRange(0.5, 1000000)
+        self.amt_in.setPrefix("المبلغ: ")
+
+        btn_add_exp = QPushButton("+ تسجيل مصروف")
+        btn_add_exp.setObjectName("ActionPrimary")
+        btn_add_exp.clicked.connect(self.add_expense)
+
+        e_l.addWidget(QLabel("تسجيل مصروف من الدرج:"))
+        e_l.addWidget(self.reason_in, 3)
+        e_l.addWidget(self.amt_in, 1)
+        e_l.addWidget(btn_add_exp)
+        layout.addWidget(exp_card)
+
+        # جدول المصروفات
+        self.table = QTableWidget(0, 4)
+        self.table.setHorizontalHeaderLabels(["م", "بيان المصروف", "المبلغ", "التاريخ"])
+        self.table.horizontalHeader().setSectionResizeMode(1, QHeaderView.ResizeMode.Stretch)
+        self.table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
+        self.table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
+        layout.addWidget(self.table)
+
+        # لوحة الملخص المالي السفلي (بنفس تصميم بطاقات ERP السفلية)
+        summary_card = QFrame()
+        summary_card.setObjectName("CardFrame")
+        s_l = QHBoxLayout(summary_card)
+
+        self.box_sales = self.make_kpi(s_l, "إجمالي المبيعات (كاش + آجل)", False)
+        self.box_drawer = self.make_kpi(s_l, "المقبوضات النقدية في الدرج", False)
+        self.box_exp = self.make_kpi(s_l, "إجمالي المصروفات", False)
+        self.box_net_profit = self.make_kpi(s_l, "صافي الربح الفعلي", True)
+
+        layout.addWidget(summary_card)
+
+    def make_kpi(self, parent, title, is_navy):
+        box = QFrame()
+        box.setObjectName("SummaryBoxNavy" if is_navy else "SummaryBoxLight")
+        vbox = QVBoxLayout(box)
+        t = QLabel(title)
+        t.setObjectName("SummaryTitleNavy" if is_navy else "SummaryTitleLight")
+        v = QLabel("0.00 ج.م")
+        v.setObjectName("SummaryValueNavy" if is_navy else "SummaryValueLight")
+        vbox.addWidget(t)
+        vbox.addWidget(v)
+        parent.addWidget(box)
+        return v
+
+    def add_expense(self):
+        reason = self.reason_in.text().strip()
+        amt = self.amt_in.value()
+        if not reason or amt <= 0:
+            return
+        today = self.to_date.date().toString("yyyy-MM-dd")
+        self.db.execute("INSERT INTO expenses (reason, amount, expense_date) VALUES (?, ?, ?)", (reason, amt, today))
+        self.reason_in.clear()
+        self.amt_in.setValue(0)
+        self.refresh_report()
+
+    def refresh_report(self):
+        d1 = self.from_date.date().toString("yyyy-MM-dd")
+        d2 = self.to_date.date().toString("yyyy-MM-dd")
+
+        # 1. جدول المصروفات
+        exps = self.db.fetch_all(
+            "SELECT * FROM expenses WHERE expense_date BETWEEN ? AND ? ORDER BY id DESC", (d1, d2)
+        )
+        self.table.setRowCount(len(exps))
+        total_exp = 0.0
+        for idx, e in enumerate(exps):
+            self.table.setItem(idx, 0, QTableWidgetItem(str(e["id"])))
+            self.table.setItem(idx, 1, QTableWidgetItem(e["reason"]))
+            self.table.setItem(idx, 2, QTableWidgetItem(f"{e['amount']:,.2f} ج.م"))
+            self.table.setItem(idx, 3, QTableWidgetItem(e["expense_date"]))
+            total_exp += e["amount"]
+
+        # 2. حساب المبيعات والتكاليف
+        sales_row = self.db.fetch_one("""
+            SELECT 
+                COALESCE(SUM(total_price), 0) as total_sales,
+                COALESCE(SUM(CASE WHEN payment_type='نقداً' THEN total_price ELSE 0 END), 0) as cash_sales,
+                COALESCE(SUM(est_cost * qty), 0) as total_cost
+            FROM sales WHERE sale_date BETWEEN ? AND ?
+        """, (d1, d2))
+
+        # 3. تحصيلات الأقساط من العملاء في نفس الفترة
+        cust_payments = self.db.fetch_one("""
+            SELECT COALESCE(SUM(amount), 0) as paid
+            FROM customer_transactions
+            WHERE trans_type='payment' AND trans_date BETWEEN ? AND ?
+        """, (d1, d2))["paid"]
+
+        total_sales = sales_row["total_sales"]
+        cash_in_drawer = sales_row["cash_sales"] + cust_payments - total_exp
+        net_profit = total_sales - sales_row["total_cost"] - total_exp
+
+        self.box_sales.setText(f"{total_sales:,.2f} ج.م")
+        self.box_drawer.setText(f"{cash_in_drawer:,.2f} ج.م")
+        self.box_exp.setText(f"{total_exp:,.2f} ج.م")
+        self.box_net_profit.setText(f"{net_profit:,.2f} ج.م")
+
+
+# =====================================================================
+# 5. النافذة الرئيسية للبرنامج (Main Application Window)
+# =====================================================================
+class MaktabatElGamalApp(QMainWindow):
+    def __init__(self):
+        super().__init__()
+        self.db = DatabaseManager()
+        self.setWindowTitle("نظام إدارة مكتبة الجمال - المبيعات والحسابات")
+        self.resize(1240, 760)
+        self.setLayoutDirection(Qt.LayoutDirection.RightToLeft)
+
+        central = QWidget()
+        self.setCentralWidget(central)
+        main_layout = QVBoxLayout(central)
+        main_layout.setContentsMargins(0, 0, 0, 0)
+        main_layout.setSpacing(0)
+
+        # الشريط العلوي الرئيسي (Navy Top Navigation Bar)
+        nav_bar = QFrame()
+        nav_bar.setObjectName("TopNavBar")
+        nav_layout = QHBoxLayout(nav_bar)
+        nav_layout.setContentsMargins(15, 0, 15, 0)
+
+        brand = QLabel("📚 مكتبة الجمال")
+        brand.setObjectName("BrandLabel")
+        nav_layout.addWidget(brand)
+        nav_layout.addSpacing(15)
+
+        self.nav_buttons = []
+        pages_info = [
+            ("🛒 المبيعات والكاشير", 0),
+            ("👥 العملاء والأقساط", 1),
+            ("🚚 حسابات الموردين", 2),
+            ("📋 كشف النواقص", 3),
+            ("📊 المصروفات والأرباح", 4),
+        ]
+
+        for text, idx in pages_info:
+            btn = QPushButton(text)
+            btn.setObjectName("NavBtn")
+            btn.clicked.connect(lambda checked, i=idx: self.switch_page(i))
+            nav_layout.addWidget(btn)
+            self.nav_buttons.append(btn)
+
+        nav_layout.addStretch()
+
+        btn_backup = QPushButton("💾 نسخ احتياطي")
+        btn_backup.setObjectName("BackupBtn")
+        btn_backup.clicked.connect(self.backup_database)
+        nav_layout.addWidget(btn_backup)
+
+        main_layout.addWidget(nav_bar)
+
+        # حاوية الشاشات
+        self.stack = QStackedWidget()
+        self.page_sales = SalesPage(self.db)
+        self.page_customers = CustomersPage(self.db)
+        self.page_suppliers = SuppliersPage(self.db)
+        self.page_shortages = ShortagesPage(self.db)
+        self.page_profits = ExpensesAndProfitPage(self.db)
+
+        self.stack.addWidget(self.page_sales)
+        self.stack.addWidget(self.page_customers)
+        self.stack.addWidget(self.page_suppliers)
+        self.stack.addWidget(self.page_shortages)
+        self.stack.addWidget(self.page_profits)
+
+        container = QWidget()
+        c_lay = QVBoxLayout(container)
+        c_lay.setContentsMargins(12, 12, 12, 12)
+        c_lay.addWidget(self.stack)
+        main_layout.addWidget(container)
+
+        self.switch_page(0)
+
+    def switch_page(self, index):
+        self.stack.setCurrentIndex(index)
+        for i, btn in enumerate(self.nav_buttons):
+            btn.setProperty("active", "true" if i == index else "false")
+            btn.style().unpolish(btn)
+            btn.style().polish(btn)
+
+        # تحديث البيانات تلقائياً عند الانتقال بين الشاشات
+        if index == 0:
+            self.page_sales.load_customers()
+            self.page_sales.load_sales()
+        elif index == 1:
+            self.page_customers.load_data()
+        elif index == 2:
+            self.page_suppliers.load_data()
+        elif index == 3:
+            self.page_shortages.load_shortages()
+        elif index == 4:
+            self.page_profits.refresh_report()
+
+    def backup_database(self):
+        default_name = f"نسخة_مكتبة_الجمال_{datetime.now().strftime('%Y-%m-%d')}.db"
+        save_path, _ = QFileDialog.getSaveFileName(self, "حفظ نسخة احتياطية لقاعدة البيانات", default_name, "Database Files (*.db)")
+        if save_path:
+            shutil.copy2(self.db.db_name, save_path)
+            QMessageBox.information(self, "نجاح", "تم حفظ النسخة الاحتياطية بنجاح!")
+
+
+if __name__ == "__main__":
+    app = QApplication(sys.argv)
+    app.setStyleSheet(ERP_STYLESHEET)
+    window = MaktabatElGamalApp()
+    window.show()
+    sys.exit(app.exec())
+      
+ 
+ردّ "وضع AI" أصبح جاهزًا

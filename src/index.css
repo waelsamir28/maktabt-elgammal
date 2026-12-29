@@ -1,0 +1,787 @@
+@import "tailwindcss";
+
+@layer base {
+  :root {
+    --theme-canvas: #f4f7fa;
+    --theme-canvas-bg: #f4f7fa;
+    --theme-surface: #ffffff;
+    --theme-surface-alt: #f8fafc;
+    --theme-surface-soft: #eaf1f8;
+    --theme-topbar-bg: #0e345a;
+    --theme-topbar-border: #09233e;
+    --theme-topbar-text: #ffffff;
+    --theme-info-bg: #e6eff7;
+    --theme-info-text: #163a5f;
+    --theme-windowbar-bg: #2b629b;
+    --theme-windowbar-text: #ffffff;
+    --theme-primary-btn: #123b63;
+    --theme-primary-btn-hover: #0e345a;
+    --theme-accent: #2b629b;
+    --theme-border: #cbd9e6;
+    --theme-border-soft: #e3edf6;
+    --theme-input-bg: #eaf1f8;
+    --theme-text-primary: #0f172a;
+    --theme-text-secondary: #334155;
+    --theme-text-muted: #64748b;
+    --theme-text-accent: #123b63;
+
+    --app-font-family: 'Cairo', 'IBM Plex Sans Arabic', system-ui, -apple-system, sans-serif;
+    --app-font-weight: 700;
+    --app-font-scale: 1;
+
+    /* Money Box independent tokens */
+    --money-bg: #eaf1f8;
+    --money-text: #123b63;
+    --money-border: #cbd9e6;
+    --money-size: 14px;
+    --money-currency-color: #2b629b;
+    --money-currency-size: 11px;
+    --money-height: 34px;
+    --money-align: center;
+    --money-weight: 800;
+
+    /* 4 Independent Sales Summary Cards (DO NOT affect table price/cost cells) */
+    --sum-height: 36px;
+
+    --sum-cash-bg: #eaf1f8;
+    --sum-cash-border: #cbd9e6;
+    --sum-cash-label: #334155;
+    --sum-cash-text: #123b63;
+    --sum-cash-size: 16px;
+    --sum-cash-cur-color: #2b629b;
+    --sum-cash-cur-size: 11px;
+
+    --sum-credit-bg: #eaf1f8;
+    --sum-credit-border: #cbd9e6;
+    --sum-credit-label: #334155;
+    --sum-credit-text: #9f1239;
+    --sum-credit-size: 15px;
+    --sum-credit-cur-color: #be123c;
+    --sum-credit-cur-size: 11px;
+
+    --sum-profit-bg: #ecfdf5;
+    --sum-profit-border: #a7f3d0;
+    --sum-profit-label: #047857;
+    --sum-profit-text: #065f46;
+    --sum-profit-size: 16px;
+    --sum-profit-cur-color: #059669;
+    --sum-profit-cur-size: 11px;
+
+    --sum-today-bg: #0e345a;
+    --sum-today-border: #0e345a;
+    --sum-today-label: #b7d2eb;
+    --sum-today-text: #ffffff;
+    --sum-today-size: 18px;
+    --sum-today-cur-color: #7dd3fc;
+    --sum-today-cur-size: 12px;
+
+    /* Table Colors tokens */
+    --tbl-header-bg: #e3edf6;
+    --tbl-header-text: #123b63;
+    --tbl-row-bg: #ffffff;
+    --tbl-row-alt: #f8fafc;
+    --tbl-hover-bg: #eef5fc;
+    --tbl-row-text: #0f172a;
+    --tbl-border: #cbd9e6;
+  }
+
+  html,
+  body {
+    background: var(--theme-canvas-bg);
+    background-color: var(--theme-canvas);
+    color: var(--theme-text-primary);
+    font-family: var(--app-font-family);
+    font-weight: var(--app-font-weight);
+    direction: rtl;
+    -webkit-font-smoothing: antialiased;
+    min-height: 100vh;
+  }
+
+  html {
+    font-size: calc(16px * var(--app-font-scale));
+  }
+
+  /* Keep explicit bold look across controls and table cells */
+  button,
+  input,
+  select,
+  textarea,
+  td,
+  th,
+  span,
+  label,
+  div,
+  p {
+    font-family: inherit;
+    font-weight: inherit;
+  }
+
+  /* Center text inside inputs, selects, and table headers globally */
+  input:not([type='checkbox']):not([type='radio']):not([type='color']):not([type='range']),
+  select,
+  textarea {
+    text-align: center;
+  }
+
+  table:not(.receipt-table) thead th {
+    text-align: center !important;
+  }
+
+  strong,
+  b,
+  th,
+  .font-bold {
+    font-weight: 800;
+  }
+
+  .font-extrabold {
+    font-weight: 900;
+  }
+
+  .font-semibold {
+    font-weight: var(--app-font-weight);
+  }
+}
+
+.font-num {
+  font-family: 'IBM Plex Mono', var(--app-font-family), monospace;
+  font-variant-numeric: tabular-nums;
+}
+
+/* =========================================================
+   COORDINATED THEME BINDINGS (applies all 10 themes cleanly)
+   ========================================================= */
+.erp-canvas {
+  background: var(--theme-canvas-bg) !important;
+  color: var(--theme-text-primary) !important;
+}
+
+.erp-info-strip {
+  background-color: var(--theme-info-bg) !important;
+  color: var(--theme-info-text) !important;
+  border-color: var(--theme-border) !important;
+}
+
+.erp-topbar {
+  background-color: var(--theme-topbar-bg) !important;
+  border-color: var(--theme-topbar-border) !important;
+  color: var(--theme-topbar-text) !important;
+}
+
+.erp-window-bar {
+  background-color: var(--theme-windowbar-bg) !important;
+  color: var(--theme-windowbar-text) !important;
+}
+
+html[data-theme-effect='aero'] .erp-window-bar {
+  background-image: linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0.34) 0%,
+    rgba(255, 255, 255, 0.12) 48%,
+    rgba(0, 0, 0, 0.08) 52%,
+    rgba(0, 0, 0, 0.04) 100%
+  ) !important;
+}
+
+html[data-theme-effect='aero'] .erp-topbar {
+  background-image: linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0.18) 0%,
+    rgba(255, 255, 255, 0.03) 50%,
+    rgba(0, 0, 0, 0.15) 100%
+  ) !important;
+}
+
+html[data-theme-effect='glass'] .erp-card-surface {
+  backdrop-filter: blur(12px) saturate(1.2);
+  -webkit-backdrop-filter: blur(12px) saturate(1.2);
+}
+
+/* Map existing ERP utility classes to active theme variables */
+.bg-white {
+  background-color: var(--theme-surface) !important;
+}
+
+.bg-\[\#F4F7FA\] {
+  background-color: var(--theme-canvas) !important;
+}
+
+.bg-\[\#F8FAFC\] {
+  background-color: var(--theme-surface-alt) !important;
+}
+
+.bg-\[\#F1F5F9\],
+.bg-slate-100 {
+  background-color: var(--theme-surface-soft) !important;
+}
+
+.bg-\[\#EAF1F8\],
+.bg-\[\#E6EFF7\],
+.bg-\[\#E3EDF6\] {
+  background-color: var(--theme-surface-soft) !important;
+}
+
+.bg-\[\#123B63\] {
+  background-color: var(--theme-primary-btn) !important;
+}
+.hover\:bg-\[\#0E345A\]:hover {
+  background-color: var(--theme-primary-btn-hover) !important;
+}
+
+.bg-\[\#2B629B\] {
+  background-color: var(--theme-accent) !important;
+}
+
+.border-\[\#CBD9E6\],
+.border-\[\#DCE5EE\],
+.border-\[\#B9CEE3\] {
+  border-color: var(--theme-border) !important;
+}
+
+.border-\[\#E3EDF6\],
+.border-\[\#E6EEF6\],
+.border-\[\#EEF3F8\],
+.divide-\[\#EEF3F8\] > :not(:first-child),
+.divide-\[\#E3EDF6\] > :not(:first-child) {
+  border-color: var(--theme-border-soft) !important;
+}
+
+.text-slate-900,
+.text-slate-800 {
+  color: var(--theme-text-primary) !important;
+}
+
+.text-slate-700,
+.text-slate-600 {
+  color: var(--theme-text-secondary) !important;
+}
+
+.text-slate-500,
+.text-slate-400 {
+  color: var(--theme-text-muted) !important;
+}
+
+.text-\[\#123B63\],
+.text-\[\#0E345A\],
+.text-\[\#163A5F\],
+.text-\[\#1E3A5F\] {
+  color: var(--theme-text-accent) !important;
+}
+
+.text-\[\#2B629B\] {
+  color: var(--theme-accent) !important;
+}
+
+/* Keep solid dark/colored buttons crisp white text */
+.bg-\[\#0E345A\],
+.bg-\[\#123B63\],
+.bg-\[\#2B629B\],
+.bg-\[\#163C63\] {
+  color: #ffffff !important;
+}
+
+input:not([type='checkbox']):not([type='radio']):not([type='color']):not([type='range']):not(.money-field),
+select,
+textarea {
+  background-color: var(--theme-input-bg);
+  color: var(--theme-text-primary);
+  border-color: var(--theme-border);
+}
+
+input::placeholder,
+textarea::placeholder {
+  color: var(--theme-text-muted) !important;
+}
+
+/* =========================================================
+   GLOBAL CUSTOMIZABLE TABLE COLORS (excluding thermal receipts)
+   ========================================================= */
+table:not(.receipt-table) thead tr {
+  background-color: var(--tbl-header-bg) !important;
+  color: var(--tbl-header-text) !important;
+  border-color: var(--tbl-border) !important;
+}
+
+table:not(.receipt-table) thead th {
+  color: var(--tbl-header-text) !important;
+  border-color: var(--tbl-border) !important;
+}
+
+table:not(.receipt-table) tbody tr {
+  background-color: var(--tbl-row-bg) !important;
+  color: var(--tbl-row-text) !important;
+  border-color: var(--tbl-border) !important;
+}
+
+table:not(.receipt-table) tbody tr:nth-child(even) {
+  background-color: var(--tbl-row-alt) !important;
+}
+
+table:not(.receipt-table) tbody tr:hover {
+  background-color: var(--tbl-hover-bg) !important;
+}
+
+table:not(.receipt-table) tbody td {
+  border-color: var(--tbl-border) !important;
+}
+
+/* =========================================================
+   INDEPENDENT MONEY BOX, NUMBER & CURRENCY (ج.م) STYLING
+   ========================================================= */
+.money-field {
+  background-color: var(--money-bg) !important;
+  color: var(--money-text) !important;
+  border-color: var(--money-border) !important;
+  font-size: var(--money-size) !important;
+  text-align: var(--money-align) !important;
+  font-weight: var(--money-weight) !important;
+  min-height: var(--money-height) !important;
+  font-family: 'IBM Plex Mono', var(--app-font-family), monospace;
+  font-variant-numeric: tabular-nums;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.3rem;
+}
+
+input.money-field {
+  display: block;
+  height: var(--money-height) !important;
+  line-height: var(--money-height) !important;
+  padding-top: 0 !important;
+  padding-bottom: 0 !important;
+}
+
+.money-cell {
+  background-color: var(--money-bg) !important;
+  color: var(--money-text) !important;
+  font-size: var(--money-size) !important;
+  text-align: var(--money-align) !important;
+  font-weight: var(--money-weight) !important;
+  font-family: 'IBM Plex Mono', var(--app-font-family), monospace;
+  font-variant-numeric: tabular-nums;
+}
+
+.money-text {
+  color: var(--money-text) !important;
+  font-size: var(--money-size) !important;
+  text-align: var(--money-align) !important;
+  font-weight: var(--money-weight) !important;
+  font-variant-numeric: tabular-nums;
+}
+
+.money-num {
+  color: var(--money-text) !important;
+  font-size: var(--money-size) !important;
+  font-weight: var(--money-weight) !important;
+  font-family: 'IBM Plex Mono', var(--app-font-family), monospace;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.1;
+}
+
+.money-currency {
+  color: var(--money-currency-color) !important;
+  font-size: var(--money-currency-size) !important;
+  font-weight: 800;
+  line-height: 1.1;
+}
+
+/* =========================================================
+   4 INDEPENDENT SALES SUMMARY CARDS ONLY
+   (Never affects Price, Total, or Cost cells/inputs in tables)
+   ========================================================= */
+.sum-card-cash,
+.sum-card-credit,
+.sum-card-profit,
+.sum-card-today {
+  border-width: 1px;
+  border-style: solid;
+}
+
+.sum-card-body {
+  min-height: var(--sum-height);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.35rem;
+}
+
+.sum-card-num {
+  font-weight: 900;
+  font-family: 'IBM Plex Mono', var(--app-font-family), monospace;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.1;
+}
+
+.sum-card-cur {
+  font-weight: 800;
+  line-height: 1.1;
+}
+
+.sum-card-cash {
+  background-color: var(--sum-cash-bg) !important;
+  border-color: var(--sum-cash-border) !important;
+}
+.sum-card-cash .sum-card-label {
+  color: var(--sum-cash-label) !important;
+}
+.sum-card-cash .sum-card-num {
+  color: var(--sum-cash-text) !important;
+  font-size: var(--sum-cash-size) !important;
+}
+.sum-card-cash .sum-card-cur {
+  color: var(--sum-cash-cur-color) !important;
+  font-size: var(--sum-cash-cur-size) !important;
+}
+
+.sum-card-credit {
+  background-color: var(--sum-credit-bg) !important;
+  border-color: var(--sum-credit-border) !important;
+}
+.sum-card-credit .sum-card-label {
+  color: var(--sum-credit-label) !important;
+}
+.sum-card-credit .sum-card-num {
+  color: var(--sum-credit-text) !important;
+  font-size: var(--sum-credit-size) !important;
+}
+.sum-card-credit .sum-card-cur {
+  color: var(--sum-credit-cur-color) !important;
+  font-size: var(--sum-credit-cur-size) !important;
+}
+
+.sum-card-profit {
+  background-color: var(--sum-profit-bg) !important;
+  border-color: var(--sum-profit-border) !important;
+}
+.sum-card-profit .sum-card-label {
+  color: var(--sum-profit-label) !important;
+}
+.sum-card-profit .sum-card-num {
+  color: var(--sum-profit-text) !important;
+  font-size: var(--sum-profit-size) !important;
+}
+.sum-card-profit .sum-card-cur {
+  color: var(--sum-profit-cur-color) !important;
+  font-size: var(--sum-profit-cur-size) !important;
+}
+
+.sum-card-today {
+  background-color: var(--sum-today-bg) !important;
+  border-color: var(--sum-today-border) !important;
+}
+.sum-card-today .sum-card-label {
+  color: var(--sum-today-label) !important;
+}
+.sum-card-today .sum-card-num {
+  color: var(--sum-today-text) !important;
+  font-size: var(--sum-today-size) !important;
+}
+.sum-card-today .sum-card-cur {
+  color: var(--sum-today-cur-color) !important;
+  font-size: var(--sum-today-cur-size) !important;
+}
+
+/* =========================================================
+   GLOBAL BUTTON SHAPES, DEPTHS & ANIMATIONS
+   ========================================================= */
+html[data-btn-shape='sharp'] main button:not(.btn-plain),
+html[data-btn-shape='sharp'] aside button:not(.btn-plain) {
+  border-radius: 2px !important;
+}
+
+html[data-btn-shape='classic'] main button:not(.btn-plain),
+html[data-btn-shape='classic'] aside button:not(.btn-plain) {
+  border-radius: 6px !important;
+}
+
+html[data-btn-shape='rounded'] main button:not(.btn-plain),
+html[data-btn-shape='rounded'] aside button:not(.btn-plain) {
+  border-radius: 12px !important;
+}
+
+html[data-btn-shape='pill'] main button:not(.btn-plain),
+html[data-btn-shape='pill'] aside button:not(.btn-plain) {
+  border-radius: 9999px !important;
+}
+
+html[data-btn-depth='bordered'] main button:not(.btn-plain),
+html[data-btn-depth='bordered'] aside button:not(.btn-plain) {
+  box-shadow: inset 0 0 0 1.5px rgba(255, 255, 255, 0.28) !important;
+}
+
+html[data-btn-depth='elevated'] main button:not(.btn-plain),
+html[data-btn-depth='elevated'] aside button:not(.btn-plain) {
+  box-shadow: 0 3px 0 rgba(14, 52, 90, 0.28), 0 4px 10px rgba(14, 52, 90, 0.14) !important;
+}
+
+html[data-btn-depth='gradient'] main button:not(.btn-plain),
+html[data-btn-depth='gradient'] aside button:not(.btn-plain) {
+  background-image: linear-gradient(180deg, rgba(255, 255, 255, 0.2) 0%, rgba(0, 0, 0, 0.08) 100%) !important;
+}
+
+html main button:not(.btn-plain),
+html aside button:not(.btn-plain),
+.btn-demo {
+  transition: transform 0.18s cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 0.18s ease,
+    background-color 0.18s ease,
+    filter 0.18s ease !important;
+}
+
+html[data-btn-anim='lift'] main button:not(.btn-plain):hover:not(:disabled),
+html[data-btn-anim='lift'] aside button:not(.btn-plain):hover:not(:disabled),
+.btn-anim-lift:hover:not(:disabled) {
+  transform: translateY(-2px) !important;
+  box-shadow: 0 6px 14px rgba(14, 52, 90, 0.2) !important;
+}
+html[data-btn-anim='lift'] main button:not(.btn-plain):active:not(:disabled),
+html[data-btn-anim='lift'] aside button:not(.btn-plain):active:not(:disabled),
+.btn-anim-lift:active:not(:disabled) {
+  transform: translateY(0px) !important;
+}
+
+html[data-btn-anim='scale'] main button:not(.btn-plain):hover:not(:disabled),
+html[data-btn-anim='scale'] aside button:not(.btn-plain):hover:not(:disabled),
+.btn-anim-scale:hover:not(:disabled) {
+  transform: scale(1.04) !important;
+}
+html[data-btn-anim='scale'] main button:not(.btn-plain):active:not(:disabled),
+html[data-btn-anim='scale'] aside button:not(.btn-plain):active:not(:disabled),
+.btn-anim-scale:active:not(:disabled) {
+  transform: scale(0.96) !important;
+}
+
+html[data-btn-anim='glow'] main button:not(.btn-plain):hover:not(:disabled),
+html[data-btn-anim='glow'] aside button:not(.btn-plain):hover:not(:disabled),
+.btn-anim-glow:hover:not(:disabled) {
+  box-shadow: 0 0 0 3px rgba(43, 98, 155, 0.32), 0 4px 14px rgba(43, 98, 155, 0.35) !important;
+  filter: brightness(1.07) !important;
+}
+
+@keyframes btnBouncePop {
+  0% { transform: scale(1); }
+  40% { transform: scale(1.06, 0.94); }
+  70% { transform: scale(0.98, 1.03); }
+  100% { transform: scale(1.02); }
+}
+
+html[data-btn-anim='bounce'] main button:not(.btn-plain):hover:not(:disabled),
+html[data-btn-anim='bounce'] aside button:not(.btn-plain):hover:not(:disabled),
+.btn-anim-bounce:hover:not(:disabled) {
+  animation: btnBouncePop 0.32s ease forwards !important;
+}
+
+html[data-btn-anim='none'] main button:not(.btn-plain):hover:not(:disabled),
+html[data-btn-anim='none'] aside button:not(.btn-plain):hover:not(:disabled) {
+  transform: none !important;
+}
+
+/* Dark theme badge refinements */
+html.theme-dark {
+  color-scheme: dark;
+}
+
+html.theme-dark .bg-amber-50 {
+  background-color: #3b2d10 !important;
+}
+html.theme-dark .border-amber-200,
+html.theme-dark .border-amber-300 {
+  border-color: #785a1a !important;
+}
+html.theme-dark .text-amber-800,
+html.theme-dark .text-amber-900 {
+  color: #fde68a !important;
+}
+
+html.theme-dark .bg-rose-50,
+html.theme-dark .bg-rose-50\/50 {
+  background-color: #3a1620 !important;
+}
+html.theme-dark .border-rose-200,
+html.theme-dark .border-rose-300 {
+  border-color: #7f1d32 !important;
+}
+html.theme-dark .text-rose-700,
+html.theme-dark .text-rose-800,
+html.theme-dark .text-rose-900 {
+  color: #fda4af !important;
+}
+
+html.theme-dark .bg-emerald-50 {
+  background-color: #0f2f24 !important;
+}
+html.theme-dark .border-emerald-200 {
+  border-color: #166547 !important;
+}
+html.theme-dark .text-emerald-700,
+html.theme-dark .text-emerald-800 {
+  color: #6ee7b7 !important;
+}
+
+/* Always keep printed thermal receipt paper crisp white with dark ink */
+.receipt-print-area,
+.receipt-print-area .receipt-white {
+  background-color: #ffffff !important;
+  color: #0f172a !important;
+}
+
+.receipt-print-area td,
+.receipt-print-area th {
+  color: inherit;
+}
+
+.receipt-print-area .text-rose-700 {
+  color: #be123c !important;
+}
+
+.receipt-print-area .text-emerald-700 {
+  color: #047857 !important;
+}
+
+.receipt-print-area .text-slate-600,
+.receipt-print-area .text-slate-500 {
+  color: #475569 !important;
+}
+
+@media print {
+  .no-print {
+    display: none !important;
+  }
+  .print-only {
+    display: block !important;
+  }
+  body {
+    background: #ffffff !important;
+  }
+  body.printing-receipt * {
+    visibility: hidden !important;
+  }
+  body.printing-receipt .receipt-print-area,
+  body.printing-receipt .receipt-print-area * {
+    visibility: visible !important;
+  }
+  body.printing-receipt .receipt-modal-backdrop {
+    position: static !important;
+    inset: auto !important;
+    background: transparent !important;
+    backdrop-filter: none !important;
+    padding: 0 !important;
+    display: block !important;
+    overflow: visible !important;
+  }
+  body.printing-receipt .receipt-modal-dialog {
+    max-width: none !important;
+    width: auto !important;
+    border: none !important;
+    box-shadow: none !important;
+    overflow: visible !important;
+    background: transparent !important;
+  }
+  body.printing-receipt .receipt-scroll-wrap {
+    max-height: none !important;
+    height: auto !important;
+    overflow: visible !important;
+    padding: 0 !important;
+    background: #ffffff !important;
+    display: block !important;
+  }
+  body.printing-receipt .receipt-print-area {
+    position: static !important;
+    height: auto !important;
+    overflow: visible !important;
+    margin: 0 auto !important;
+    width: 80mm !important;
+    max-width: 80mm !important;
+    box-shadow: none !important;
+    background: #ffffff !important;
+  }
+
+  /* Comprehensive Customers & Open Installments A4 Print Mode */
+  body.printing-report * {
+    visibility: hidden !important;
+  }
+  body.printing-report .customers-report-print-area,
+  body.printing-report .customers-report-print-area * {
+    visibility: visible !important;
+  }
+  body.printing-report .report-modal-backdrop {
+    position: static !important;
+    inset: auto !important;
+    background: transparent !important;
+    backdrop-filter: none !important;
+    padding: 0 !important;
+    display: block !important;
+    overflow: visible !important;
+  }
+  body.printing-report .report-modal-dialog {
+    max-width: none !important;
+    max-height: none !important;
+    width: 100% !important;
+    border: none !important;
+    box-shadow: none !important;
+    overflow: visible !important;
+    display: block !important;
+    background: transparent !important;
+  }
+  body.printing-report .report-scroll-wrap {
+    max-height: none !important;
+    height: auto !important;
+    overflow: visible !important;
+    padding: 0 !important;
+    background: #ffffff !important;
+    display: block !important;
+  }
+  body.printing-report .customers-report-print-area {
+    position: static !important;
+    width: 100% !important;
+    max-width: none !important;
+    height: auto !important;
+    overflow: visible !important;
+    border: none !important;
+    box-shadow: none !important;
+    padding: 6mm !important;
+    background: #ffffff !important;
+    color: #0f172a !important;
+  }
+  body.printing-report .report-customer-block,
+  body.printing-report .report-signatures,
+  body.printing-report tr {
+    break-inside: avoid !important;
+    page-break-inside: avoid !important;
+  }
+}
+
+.customers-report-print-area {
+  background-color: #ffffff !important;
+  color: #0f172a !important;
+}
+.customers-report-print-area .text-slate-900 {
+  color: #0f172a !important;
+}
+.customers-report-print-area .text-slate-700,
+.customers-report-print-area .text-slate-600 {
+  color: #334155 !important;
+}
+.customers-report-print-area .text-slate-500 {
+  color: #475569 !important;
+}
+.customers-report-print-area .text-rose-700 {
+  color: #be123c !important;
+}
+.customers-report-print-area .text-emerald-700,
+.customers-report-print-area .text-emerald-800 {
+  color: #047857 !important;
+}
+.customers-report-print-area .bg-white {
+  background-color: #ffffff !important;
+}
+.customers-report-print-area .bg-slate-50 {
+  background-color: #f8fafc !important;
+}
+.customers-report-print-area .bg-slate-100 {
+  background-color: #f1f5f9 !important;
+}
+.customers-report-print-area .bg-emerald-50 {
+  background-color: #ecfdf5 !important;
+}
