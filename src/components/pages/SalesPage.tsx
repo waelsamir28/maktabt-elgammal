@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useRef } from 'react';
+import React, { useState, useMemo, useRef, useEffect } from 'react';
 import {
   Plus,
   Save,
@@ -23,6 +23,7 @@ import {
   Undo2,
   Eye,
   Calculator,
+  PauseCircle,
 } from 'lucide-react';
 import type {
   SaleRecord,
@@ -152,9 +153,74 @@ export function SalesPage({
   const [receiptSales, setReceiptSales] = useState<SaleRecord[] | null>(null);
   const [receiptIsPreview, setReceiptIsPreview] = useState(false);
   const [quickCatalogOpen, setQuickCatalogOpen] = useState(false);
+  const [heldInvoices, setHeldInvoices] = useState<
+    {
+      id: string;
+      label: string;
+      items: CartItem[];
+      customerName: string;
+      paymentMode: PaymentType;
+      createdAt: string;
+    }[]
+  >([]);
 
   const itemInputRef = useRef<HTMLInputElement>(null);
   const barcodeRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    function handleHotkeys(e: KeyboardEvent) {
+      if (e.key === 'F2') {
+        e.preventDefault();
+        onOpenSearch();
+      } else if (e.key === 'F4') {
+        e.preventDefault();
+        setQuickCatalogOpen((prev) => !prev);
+      } else if (e.key === 'F9' && cashierMode === 'cart' && cartItems.length > 0) {
+        e.preventDefault();
+        handleCheckoutCart(true);
+      }
+    }
+    window.addEventListener('keydown', handleHotkeys);
+    return () => window.removeEventListener('keydown', handleHotkeys);
+  });
+
+  function handleHoldInvoice() {
+    if (cartItems.length === 0) return;
+    const label = customerName.trim() || `فاتورة معلّقة #${heldInvoices.length + 1}`;
+    const timeLabel = new Date().toLocaleTimeString('en-GB', {
+      hour: '2-digit',
+      minute: '2-digit',
+    });
+    setHeldInvoices((prev) => [
+      ...prev,
+      {
+        id: `hold_${Date.now()}`,
+        label,
+        items: cartItems,
+        customerName,
+        paymentMode,
+        createdAt: timeLabel,
+      },
+    ]);
+    onSetCartItems([]);
+    setDiscountInput('');
+    setPaidInput('');
+    onNotify(`تم تعليق "${label}" مؤقتاً.`);
+  }
+
+  function handleRestoreHeldInvoice(holdId: string) {
+    const target = heldInvoices.find((h) => h.id === holdId);
+    if (!target) return;
+    if (cartItems.length > 0) {
+      onNotify('يرجى حفظ أو تعليق السلة الحالية قبل استرجاع فاتورة معلقة.', 'error');
+      return;
+    }
+    onSetCartItems(target.items);
+    setCustomerName(target.customerName);
+    setPaymentMode(target.paymentMode);
+    setHeldInvoices((prev) => prev.filter((h) => h.id !== holdId));
+    onNotify(`تم استرجاع "${target.label}".`);
+  }
 
   const daySales = useMemo(() => {
     const q = tableFilter.trim().toLowerCase();
@@ -1230,6 +1296,15 @@ export function SalesPage({
                   <div className="flex flex-wrap items-center gap-1.5 mr-auto">
                     <button
                       type="button"
+                      onClick={handleHoldInvoice}
+                      title="تعليق الفاتورة مؤقتاً لخدمة عميل آخر"
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded border border-amber-300 bg-amber-50 hover:bg-amber-100 text-amber-800 text-xs font-bold whitespace-nowrap cursor-pointer"
+                    >
+                      <PauseCircle className="w-3.5 h-3.5" />
+                      <span>تعليق</span>
+                    </button>
+                    <button
+                      type="button"
                       onClick={handlePreviewCartReceipt}
                       className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded border border-[#CBD9E6] bg-[#EAF1F8] hover:bg-[#DCEBFA] text-[#123B63] text-xs font-bold whitespace-nowrap cursor-pointer"
                     >
@@ -1247,14 +1322,34 @@ export function SalesPage({
                     <button
                       type="button"
                       onClick={() => handleCheckoutCart(true)}
+                      title="اختصار F9"
                       className="inline-flex items-center gap-1 px-3 py-1.5 rounded bg-[#123B63] hover:bg-[#0E345A] text-white text-xs font-bold whitespace-nowrap cursor-pointer"
                     >
                       <Receipt className="w-3.5 h-3.5" />
-                      <span>اعتماد + بون 80mm</span>
+                      <span>اعتماد + بون 80mm (F9)</span>
                     </button>
                   </div>
                 </div>
               </div>
+            </div>
+          )}
+
+          {heldInvoices.length > 0 && (
+            <div className="bg-amber-50/70 border border-amber-200 rounded px-3 py-2 flex flex-wrap items-center gap-2">
+              <span className="inline-flex items-center gap-1 text-[11px] font-bold text-amber-900">
+                <PauseCircle className="w-3.5 h-3.5" />
+                <span>فواتير معلّقة ({heldInvoices.length}):</span>
+              </span>
+              {heldInvoices.map((h) => (
+                <button
+                  key={h.id}
+                  type="button"
+                  onClick={() => handleRestoreHeldInvoice(h.id)}
+                  className="px-2.5 py-1 rounded border border-amber-300 bg-white hover:bg-amber-100 text-amber-900 text-[11px] font-bold cursor-pointer"
+                >
+                  {h.label} ({h.items.length} أصناف · {h.createdAt})
+                </button>
+              ))}
             </div>
           )}
         </div>

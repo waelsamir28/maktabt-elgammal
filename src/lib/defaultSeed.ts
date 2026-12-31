@@ -6,6 +6,7 @@ export const DEFAULT_CATEGORIES: string[] = [
   'الملابس الداخلية والجوارب',
   'الشنط والمستلزمات',
   'الهدايا والألعاب',
+  'المذكرات',
 ];
 
 export const DEFAULT_CATALOG_ITEMS: CatalogItem[] = [
@@ -288,6 +289,37 @@ export const DEFAULT_CATALOG_ITEMS: CatalogItem[] = [
     estCost: 15,
     isQuickShortcut: true,
   },
+  ...(() => {
+    const series = ['سلاح', 'اضواء'];
+    const subjects = ['عربي', 'حساب', 'دين'];
+    const grades = [
+      'الصف الاول الابتدائي',
+      'الصف الثاني الابتدائي',
+      'الصف الثالث الابتدائي',
+      'الصف الرابع الابتدائي',
+      'الصف الخامس الابتدائي',
+      'الصف السادس الابتدائي',
+    ];
+    const items: CatalogItem[] = [];
+    let code = 1031;
+    for (const ser of series) {
+      for (const subj of subjects) {
+        for (const grade of grades) {
+          const barcode = String(code++);
+          items.push({
+            id: `itm_memo_${barcode}`,
+            barcode,
+            name: `مذكرة ${subj} ${ser} ${grade}`,
+            category: 'المذكرات',
+            salePrice: 0,
+            estCost: 0,
+            isQuickShortcut: false,
+          });
+        }
+      }
+    }
+    return items;
+  })(),
 ];
 
 export const DEFAULT_SYSTEM_USERS: SystemUser[] = [

@@ -10,8 +10,16 @@ import {
   Search,
   Sparkles,
   FileSpreadsheet,
+  Package,
+  X,
+  CheckCircle2,
 } from 'lucide-react';
-import type { ShortageRecord, SaleRecord, SupplierRecord } from '../../types/erp';
+import type {
+  ShortageRecord,
+  SaleRecord,
+  SupplierRecord,
+  CatalogItem,
+} from '../../types/erp';
 import { todayISO } from '../../lib/erpService';
 import { exportRowsToCsv } from '../../lib/csvExport';
 
@@ -19,6 +27,7 @@ interface ShortagesPageProps {
   shortages: ShortageRecord[];
   sales: SaleRecord[];
   suppliers: SupplierRecord[];
+  catalogItems: CatalogItem[];
   onCreateShortage: (
     itemName: string,
     notes: string,
@@ -42,6 +51,7 @@ export function ShortagesPage({
   shortages,
   sales,
   suppliers,
+  catalogItems,
   onCreateShortage,
   onUpdateShortage,
   onDeleteShortage,
@@ -56,8 +66,12 @@ export function ShortagesPage({
   const [editingId, setEditingId] = useState<string | null>(null);
   const [filterText, setFilterText] = useState('');
   const [confirmClear, setConfirmClear] = useState(false);
+  const [catalogModalOpen, setCatalogModalOpen] = useState(false);
+  const [catalogSearch, setCatalogSearch] = useState('');
+  const [catalogCategory, setCatalogCategory] = useState<string>('الكل');
 
   const itemRef = useRef<HTMLInputElement>(null);
+  const skipNextInputClickRef = useRef(false);
 
   const rows = useMemo(() => {
     const q = filterText.trim().toLowerCase();
@@ -88,6 +102,54 @@ export function ShortagesPage({
       .sort((a, b) => b.count - a.count)
       .slice(0, 6);
   }, [sales, shortages]);
+
+  const existingShortageNames = useMemo(() => {
+    return new Set(shortages.map((s) => s.itemName.trim().toLowerCase()));
+  }, [shortages]);
+
+  const catalogCategories = useMemo(() => {
+    const set = new Set<string>();
+    for (const it of catalogItems) {
+      if (it.category) set.add(it.category);
+    }
+    return Array.from(set);
+  }, [catalogItems]);
+
+  const filteredCatalogItems = useMemo(() => {
+    const q = catalogSearch.trim().toLowerCase();
+    return catalogItems.filter((it) => {
+      if (catalogCategory !== 'الكل' && it.category !== catalogCategory) {
+        return false;
+      }
+      if (!q) return true;
+      return (
+        it.name.toLowerCase().includes(q) ||
+        it.barcode.toLowerCase().includes(q) ||
+        it.category.toLowerCase().includes(q)
+      );
+    });
+  }, [catalogItems, catalogCategory, catalogSearch]);
+
+  function handleQuickPickCatalogItem(it: CatalogItem) {
+    if (editingId) {
+      setItemName(it.name);
+      if (!supplierGroup && it.category) {
+        setSupplierGroup(it.category);
+      }
+      setCatalogModalOpen(false);
+      itemRef.current?.focus();
+      return;
+    }
+
+    const key = it.name.trim().toLowerCase();
+    if (existingShortageNames.has(key)) {
+      onNotify(`الصنف "${it.name}" موجود بالفعل في كشف النواقص.`, 'error');
+      return;
+    }
+
+    onCreateShortage(it.name, '', it.category || '', todayISO());
+    onNotify(`تمت إضافة "${it.name}" إلى كشف النواقص.`);
+  }
 
   function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -211,10 +273,28 @@ export function ShortagesPage({
           ref={itemRef}
           type="text"
           value={itemName}
+          onClick={() => {
+            if (skipNextInputClickRef.current) {
+              skipNextInputClickRef.current = false;
+              return;
+            }
+            if (!editingId) {
+              setCatalogModalOpen(true);
+            }
+          }}
           onChange={(e) => setItemName(e.target.value)}
-          placeholder="اكتب اسم الصنف الناقص واضغط Enter..."
-          className="flex-[2] min-w-[200px] bg-[#EAF1F8] border border-[#CBD9E6] focus:bg-white focus:border-[#2B629B] rounded px-2.5 py-1.5 text-xs outline-none"
+          placeholder="اضغط لاختيار صنف أو اكتب اسم الصنف الناقص..."
+          className="flex-[2] min-w-[200px] bg-[#EAF1F8] border border-[#CBD9E6] focus:bg-white focus:border-[#2B629B] rounded px-2.5 py-1.5 text-xs outline-none cursor-pointer focus:cursor-text"
         />
+        <button
+          type="button"
+          onClick={() => setCatalogModalOpen(true)}
+          title="عرض كل الأصناف للاختيار السريع"
+          className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded border border-[#CBD9E6] bg-white hover:bg-[#EAF1F8] text-[#123B63] text-xs font-bold whitespace-nowrap cursor-pointer"
+        >
+          <Package className="w-3.5 h-3.5 text-[#2B629B]" />
+          <span>كل الأصناف ({catalogItems.length})</span>
+        </button>
         <input
           type="text"
           list="shortage-suppliers-list"
@@ -432,6 +512,184 @@ export function ShortagesPage({
           </button>
         </div>
       </div>
+
+      {/* Quick Catalog Picker Modal for Shortages */}
+      {catalogModalOpen && (
+        <div
+          className="fixed inset-0 z-50 bg-[#0E345A]/55 backdrop-blur-[1px] flex items-center justify-center p-3 sm:p-5 no-print"
+          onClick={() => setCatalogModalOpen(false)}
+        >
+          <div
+            className="bg-white rounded-lg border border-[#CBD9E6] shadow-2xl w-full max-w-5xl max-h-[88vh] flex flex-col overflow-hidden"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="bg-[#2B629B] text-white px-4 py-2.5 flex items-center justify-between gap-3">
+              <div className="flex items-center gap-2 text-sm font-bold">
+                <Package className="w-4 h-4 text-amber-300" />
+                <span>
+                  إضافة سريعة للنواقص — جميع الأصناف ({catalogItems.length})
+                </span>
+              </div>
+              <div className="flex items-center gap-2">
+                <span className="text-xs text-[#DCEBFA] font-num hidden sm:inline">
+                  في كشف النواقص: {shortages.length} صنف
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setCatalogModalOpen(false)}
+                  className="p-1 rounded hover:bg-white/15 cursor-pointer"
+                  aria-label="إغلاق"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+            </div>
+
+            <div className="p-3 bg-[#F8FAFC] border-b border-[#CBD9E6] space-y-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="relative flex-1 min-w-[220px]">
+                  <Search className="w-3.5 h-3.5 text-slate-400 absolute right-2.5 top-1/2 -translate-y-1/2" />
+                  <input
+                    type="text"
+                    autoFocus
+                    value={catalogSearch}
+                    onChange={(e) => setCatalogSearch(e.target.value)}
+                    placeholder="ابحث باسم الصنف أو الباركود أو المجموعة..."
+                    className="w-full bg-white border border-[#CBD9E6] focus:border-[#2B629B] rounded pr-8 pl-3 py-1.5 text-xs outline-none"
+                  />
+                </div>
+
+                {catalogSearch.trim() && !editingId && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const customName = catalogSearch.trim();
+                      if (existingShortageNames.has(customName.toLowerCase())) {
+                        onNotify(
+                          `الصنف "${customName}" موجود بالفعل في كشف النواقص.`,
+                          'error'
+                        );
+                        return;
+                      }
+                      onCreateShortage(customName, '', '', todayISO());
+                      onNotify(`تمت إضافة "${customName}" إلى كشف النواقص.`);
+                      setCatalogSearch('');
+                    }}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded bg-[#123B63] hover:bg-[#0E345A] text-white text-xs font-bold whitespace-nowrap cursor-pointer"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    <span>إضافة «{catalogSearch.trim()}» يدوياً</span>
+                  </button>
+                )}
+              </div>
+
+              <div className="flex flex-wrap items-center gap-1">
+                {['الكل', ...catalogCategories].map((cat) => {
+                  const active = catalogCategory === cat;
+                  return (
+                    <button
+                      key={cat}
+                      type="button"
+                      onClick={() => setCatalogCategory(cat)}
+                      className={`px-2.5 py-1 rounded text-[11px] font-bold whitespace-nowrap transition-colors cursor-pointer ${
+                        active
+                          ? 'bg-[#0E345A] text-white'
+                          : 'bg-white border border-[#CBD9E6] text-slate-700 hover:bg-[#EAF1F8]'
+                      }`}
+                    >
+                      {cat}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="flex-1 overflow-y-auto p-3 bg-[#F4F7FA]">
+              {filteredCatalogItems.length === 0 ? (
+                <div className="py-12 text-center text-xs text-slate-500">
+                  لا توجد أصناف مطابقة لخيارات البحث الحالية.
+                </div>
+              ) : (
+                <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-2.5">
+                  {filteredCatalogItems.map((it) => {
+                    const alreadyAdded = existingShortageNames.has(
+                      it.name.trim().toLowerCase()
+                    );
+                    return (
+                      <button
+                        key={it.id}
+                        type="button"
+                        onClick={() => handleQuickPickCatalogItem(it)}
+                        className={`group text-center bg-white rounded-md border p-2.5 transition-all flex flex-col justify-between gap-2 cursor-pointer ${
+                          alreadyAdded
+                            ? 'border-emerald-400 ring-2 ring-emerald-400/30 bg-emerald-50/40'
+                            : 'border-[#CBD9E6] hover:border-[#2B629B] hover:shadow-md'
+                        }`}
+                      >
+                        <div className="space-y-1">
+                          <div className="text-[10px] text-slate-500 font-num">
+                            {it.barcode || '-'}
+                          </div>
+                          <div className="text-xs font-bold text-slate-900 leading-snug line-clamp-2">
+                            {it.name}
+                          </div>
+                          <div className="text-[10px] text-slate-500 truncate">
+                            {it.category || 'بدون مجموعة'}
+                          </div>
+                        </div>
+
+                        <div className="pt-1.5 border-t border-[#EEF3F8]">
+                          <span
+                            className={`w-full inline-flex items-center justify-center gap-1 px-2 py-1 rounded text-[10px] font-bold ${
+                              alreadyAdded
+                                ? 'bg-emerald-600 text-white'
+                                : 'bg-[#EAF1F8] text-[#123B63] group-hover:bg-[#123B63] group-hover:text-white'
+                            }`}
+                          >
+                            {alreadyAdded ? (
+                              <>
+                                <Check className="w-3 h-3" />
+                                <span>في النواقص</span>
+                              </>
+                            ) : (
+                              <>
+                                <Plus className="w-3 h-3" />
+                                <span>إضافة للنواقص</span>
+                              </>
+                            )}
+                          </span>
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+
+            <div className="px-4 py-2.5 bg-white border-t border-[#CBD9E6] flex flex-wrap items-center justify-between gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  skipNextInputClickRef.current = true;
+                  setCatalogModalOpen(false);
+                  setTimeout(() => itemRef.current?.focus(), 0);
+                }}
+                className="px-3 py-1.5 rounded border border-[#CBD9E6] bg-[#EAF1F8] hover:bg-[#DCEBFA] text-[#123B63] text-xs font-bold cursor-pointer"
+              >
+                كتابة صنف يدوياً في الخانة
+              </button>
+              <button
+                type="button"
+                onClick={() => setCatalogModalOpen(false)}
+                className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded bg-[#123B63] hover:bg-[#0E345A] text-white text-xs font-bold cursor-pointer"
+              >
+                <CheckCircle2 className="w-3.5 h-3.5" />
+                <span>تم والإغلاق</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

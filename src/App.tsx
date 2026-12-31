@@ -71,6 +71,19 @@ import { AnalyticsPage } from './components/pages/AnalyticsPage';
 import { UsersAndAuditPage } from './components/pages/UsersAndAuditPage';
 import { SettingsPage } from './components/pages/SettingsPage';
 
+declare global {
+  interface Window {
+    electronAPI?: {
+      isElectron?: boolean;
+      setTitleBarOverlay?: (options: {
+        color: string;
+        symbolColor: string;
+      }) => void;
+      saveBackupToDisk?: (jsonString: string) => Promise<boolean>;
+    };
+  }
+}
+
 interface NavConfig {
   id: ErpTab;
   label: string;
@@ -154,6 +167,56 @@ const ALL_MODULES: NavConfig[] = [
   },
 ];
 
+/** Updates tracked catalog stock and auto-adds low-stock items to shortages. */
+function applyStockDelta(
+  catalogItems: LocalStoreData['catalogItems'],
+  shortages: LocalStoreData['shortages'],
+  deltas: { itemName: string; delta: number }[],
+  ownerId: string,
+  dateISO: string
+): {
+  nextCatalog: LocalStoreData['catalogItems'];
+  nextShortages: LocalStoreData['shortages'];
+} {
+  const deltaMap: Record<string, number> = {};
+  for (const d of deltas) {
+    const key = d.itemName.trim().toLowerCase();
+    if (!key) continue;
+    deltaMap[key] = (deltaMap[key] || 0) + d.delta;
+  }
+  const existingShortageKeys = new Set(
+    shortages.map((s) => s.itemName.trim().toLowerCase())
+  );
+  const addedShortages: LocalStoreData['shortages'] = [];
+
+  const nextCatalog = catalogItems.map((it) => {
+    if (it.stock === undefined) return it;
+    const key = it.name.trim().toLowerCase();
+    const change = deltaMap[key];
+    if (!change) return it;
+    const nextStock = Math.max(0, Number((it.stock + change).toFixed(2)));
+    const minLimit = it.minStock ?? 0;
+    if (nextStock <= minLimit && !existingShortageKeys.has(key)) {
+      existingShortageKeys.add(key);
+      addedShortages.push({
+        id: generateId('shrt'),
+        ownerId,
+        itemName: it.name,
+        notes: `رصيد منخفض تلقائياً (المتبقي: ${nextStock})`,
+        supplierGroup: it.category || '',
+        addedDate: dateISO,
+      });
+    }
+    return { ...it, stock: nextStock };
+  });
+
+  return {
+    nextCatalog,
+    nextShortages:
+      addedShortages.length > 0 ? [...addedShortages, ...shortages] : shortages,
+  };
+}
+
 function ErpWorkspace() {
   const [store, setStore] = useState<LocalStoreData>(() => loadLocalStore());
   const [currentUserId, setCurrentUserId] = useState<string | null>(() =>
@@ -189,6 +252,11 @@ function ErpWorkspace() {
 
   useEffect(() => {
     saveLocalStore(store);
+    if (!window.electronAPI?.saveBackupToDisk) return;
+    const timer = window.setTimeout(() => {
+      window.electronAPI?.saveBackupToDisk?.(JSON.stringify(store));
+    }, 2500);
+    return () => window.clearTimeout(timer);
   }, [store]);
 
   useEffect(() => {
@@ -233,6 +301,13 @@ function ErpWorkspace() {
     root.style.setProperty('--theme-text-secondary', c.textSecondary);
     root.style.setProperty('--theme-text-muted', c.textMuted);
     root.style.setProperty('--theme-text-accent', c.textAccent);
+
+    if (window.electronAPI?.setTitleBarOverlay) {
+      window.electronAPI.setTitleBarOverlay({
+        color: c.topBarBg,
+        symbolColor: c.topBarText,
+      });
+    }
 
     root.style.setProperty(
       '--app-font-family',
@@ -606,11 +681,21 @@ function ErpWorkspace() {
         customerName: customerName || undefined,
       };
 
+      const { nextCatalog, nextShortages } = applyStockDelta(
+        prev.catalogItems,
+        prev.shortages,
+        [{ itemName: payload.itemName, delta: isReturn ? payload.qty : -payload.qty }],
+        activeUser.id,
+        payload.saleDate
+      );
+
       return {
         ...prev,
         sales: [finalRecord, ...prev.sales],
         customers: nextCustomers,
         customerTransactions: nextCustTxs,
+        catalogItems: nextCatalog,
+        shortages: nextShortages,
         auditLogs: appendLog(
           prev,
           activeUser,
@@ -723,11 +808,21 @@ function ErpWorkspace() {
         customerName: customerName || undefined,
       }));
 
+      const { nextCatalog, nextShortages } = applyStockDelta(
+        prev.catalogItems,
+        prev.shortages,
+        payload.items.map((it) => ({ itemName: it.itemName, delta: -it.qty })),
+        activeUser.id,
+        payload.saleDate
+      );
+
       return {
         ...prev,
         sales: [...linesWithCustomer.reverse(), ...prev.sales],
         customers: nextCustomers,
         customerTransactions: nextCustTxs,
+        catalogItems: nextCatalog,
+        shortages: nextShortages,
         auditLogs: appendLog(
           prev,
           activeUser,
@@ -969,8 +1064,26 @@ function ErpWorkspace() {
     year: 'numeric',
   });
 
+  const isElectronApp = Boolean(window.electronAPI?.isElectron);
+
   return (
     <div className="erp-canvas min-h-screen flex flex-col">
+      {/* Custom Colored Electron Title Bar */}
+      {isElectronApp && (
+        <div
+          className="h-8 px-36 flex items-center justify-center text-[11px] font-bold select-none no-print shrink-0"
+          style={
+            {
+              backgroundColor: 'var(--theme-topbar-bg)',
+              color: 'var(--theme-topbar-text)',
+              WebkitAppRegion: 'drag',
+            } as React.CSSProperties
+          }
+        >
+          <span className="truncate">مكتبة الجمال - نظام المبيعات والحسابات</span>
+        </div>
+      )}
+
       {/* Slim Top System Info Strip */}
       {vis.showInfoStrip && (
         <div className="erp-info-strip border-b px-4 py-1 text-[11px] flex flex-wrap items-center justify-between gap-2 no-print">
@@ -1472,6 +1585,7 @@ function ErpWorkspace() {
                   shortages={store.shortages}
                   sales={store.sales}
                   suppliers={store.suppliers}
+                  catalogItems={store.catalogItems}
                   onCreateShortage={(itemName, notes, supplierGroup, addedDate) =>
                     setStore((prev) => ({
                       ...prev,

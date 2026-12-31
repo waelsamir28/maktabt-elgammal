@@ -57,6 +57,8 @@ export function ItemsPage({
   const [barcode, setBarcode] = useState('');
   const [salePrice, setSalePrice] = useState('');
   const [estCost, setEstCost] = useState('');
+  const [stock, setStock] = useState('');
+  const [minStock, setMinStock] = useState('');
   const [isQuickShortcut, setIsQuickShortcut] = useState(false);
 
   // Group management panel state
@@ -111,6 +113,8 @@ export function ItemsPage({
     setBarcode('');
     setSalePrice('');
     setEstCost('');
+    setStock('');
+    setMinStock('');
     setIsQuickShortcut(false);
   }
 
@@ -142,6 +146,9 @@ export function ItemsPage({
       onAddGroup(finalCat);
     }
 
+    const numStock = stock.trim() === '' ? undefined : Number(stock);
+    const numMinStock = minStock.trim() === '' ? undefined : Number(minStock);
+
     if (editingId) {
       onUpdateItem({
         id: editingId,
@@ -151,6 +158,8 @@ export function ItemsPage({
         salePrice: numPrice,
         estCost: numCost,
         isQuickShortcut,
+        stock: Number.isFinite(numStock) ? numStock : undefined,
+        minStock: Number.isFinite(numMinStock) ? numMinStock : undefined,
       });
       onNotify(`تم تحديث بيانات الصنف "${trimmedName}".`);
     } else {
@@ -161,6 +170,8 @@ export function ItemsPage({
         salePrice: numPrice,
         estCost: numCost,
         isQuickShortcut,
+        stock: Number.isFinite(numStock) ? numStock : undefined,
+        minStock: Number.isFinite(numMinStock) ? numMinStock : undefined,
       });
       onNotify(`تمت إضافة الصنف "${trimmedName}" إلى مجموعة "${finalCat}".`);
     }
@@ -176,6 +187,8 @@ export function ItemsPage({
     setBarcode(item.barcode);
     setSalePrice(String(item.salePrice));
     setEstCost(String(item.estCost));
+    setStock(item.stock !== undefined ? String(item.stock) : '');
+    setMinStock(item.minStock !== undefined ? String(item.minStock) : '');
     setIsQuickShortcut(item.isQuickShortcut);
     formRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
     setTimeout(() => nameRef.current?.focus(), 120);
@@ -558,7 +571,37 @@ export function ItemsPage({
             />
           </div>
 
-          <div className="sm:col-span-4 flex flex-wrap items-center justify-between sm:justify-end gap-2.5">
+          <div className="sm:col-span-2 min-w-0">
+            <label className="block text-[11px] font-bold text-[#1E3A5F] mb-1">
+              الرصيد (اختياري)
+            </label>
+            <input
+              type="number"
+              step="1"
+              min="0"
+              value={stock}
+              onChange={(e) => setStock(e.target.value)}
+              placeholder="الكمية"
+              className="w-full bg-[#EAF1F8] border border-[#CBD9E6] focus:bg-white focus:border-[#2B629B] rounded px-2 py-1.5 text-xs font-num font-bold text-[#123B63] outline-none"
+            />
+          </div>
+
+          <div className="sm:col-span-2 min-w-0">
+            <label className="block text-[11px] font-bold text-[#1E3A5F] mb-1">
+              حد النواقص
+            </label>
+            <input
+              type="number"
+              step="1"
+              min="0"
+              value={minStock}
+              onChange={(e) => setMinStock(e.target.value)}
+              placeholder="مثال: 3"
+              className="w-full bg-[#EAF1F8] border border-[#CBD9E6] focus:bg-white focus:border-[#2B629B] rounded px-2 py-1.5 text-xs font-num font-bold text-slate-700 outline-none"
+            />
+          </div>
+
+          <div className="sm:col-span-12 flex flex-wrap items-center justify-between sm:justify-end gap-2.5">
             <label className="inline-flex items-center gap-1.5 text-xs font-bold text-slate-700 cursor-pointer whitespace-nowrap">
               <input
                 type="checkbox"
@@ -663,6 +706,9 @@ export function ItemsPage({
                   التكلفة
                 </th>
               )}
+              <th className="py-2 px-1.5 text-center font-bold border-l border-[#CBD9E6] w-16">
+                الرصيد
+              </th>
               <th className="py-2 px-1 text-center font-bold border-l border-[#CBD9E6] w-8">
                 ★
               </th>
@@ -675,7 +721,7 @@ export function ItemsPage({
             {filteredItems.length === 0 ? (
               <tr>
                 <td
-                  colSpan={role === 'manager' ? 8 : 7}
+                  colSpan={role === 'manager' ? 9 : 8}
                   className="py-10 text-center text-slate-500 text-xs"
                 >
                   لا توجد أصناف مطابقة للبحث في هذه المجموعة.
@@ -713,6 +759,21 @@ export function ItemsPage({
                       {formatMoney(it.estCost)}
                     </td>
                   )}
+                  <td className="py-1.5 px-1.5 text-center font-num border-l border-[#E6EEF6] whitespace-nowrap">
+                    {it.stock === undefined ? (
+                      <span className="text-slate-400">-</span>
+                    ) : (
+                      <span
+                        className={`inline-block px-1.5 py-0.5 rounded text-[10px] font-bold ${
+                          it.stock <= (it.minStock ?? 0)
+                            ? 'bg-rose-100 text-rose-700'
+                            : 'bg-emerald-50 text-emerald-700'
+                        }`}
+                      >
+                        {it.stock}
+                      </span>
+                    )}
+                  </td>
                   <td className="py-1 px-1 text-center border-l border-[#E6EEF6]">
                     <button
                       type="button"

@@ -31,6 +31,8 @@ export interface CatalogItem {
   salePrice: number;
   estCost: number;
   isQuickShortcut: boolean;
+  stock?: number;
+  minStock?: number;
 }
 
 export type CashierMode = 'cart' | 'single';

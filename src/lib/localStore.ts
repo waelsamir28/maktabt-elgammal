@@ -14,6 +14,7 @@ const AUTO_BACKUPS_KEY = 'maktabat_elgamal_auto_backups_v2';
 const LAST_EXPORT_KEY = 'maktabat_elgamal_last_export_v2';
 const CASHIER_MODE_KEY = 'maktabat_elgamal_cashier_mode_v2';
 const SETTINGS_KEY = 'maktabat_elgamal_settings_v2';
+const MEMO_SEED_KEY = 'maktabat_elgamal_memo_seed_v1';
 
 function localTodayISO(): string {
   const now = new Date();
@@ -81,6 +82,25 @@ export function loadLocalStore(): LocalStoreData {
           : [...DEFAULT_SYSTEM_USERS],
       auditLogs: Array.isArray(parsed.auditLogs) ? parsed.auditLogs : [],
     };
+    if (!localStorage.getItem(MEMO_SEED_KEY)) {
+      const existingIds = new Set(merged.catalogItems.map((it) => it.id));
+      const existingNames = new Set(
+        merged.catalogItems.map((it) => it.name.trim())
+      );
+      const memoItems = DEFAULT_CATALOG_ITEMS.filter(
+        (it) =>
+          it.id.startsWith('itm_memo_') &&
+          !existingIds.has(it.id) &&
+          !existingNames.has(it.name.trim())
+      );
+      if (memoItems.length > 0) {
+        merged.catalogItems = [...merged.catalogItems, ...memoItems];
+      }
+      if (!merged.customGroups?.includes('المذكرات')) {
+        merged.customGroups = [...(merged.customGroups || []), 'المذكرات'];
+      }
+      localStorage.setItem(MEMO_SEED_KEY, '1');
+    }
     return merged;
   } catch {
     return createInitialStore();

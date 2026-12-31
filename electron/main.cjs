@@ -1,4 +1,4 @@
-const { app, BrowserWindow, shell } = require('electron');
+const { app, BrowserWindow, shell, ipcMain } = require('electron');
 const http = require('http');
 const fs = require('fs');
 const path = require('path');
@@ -85,18 +85,83 @@ function startStaticServer() {
   });
 }
 
+function getWindowStatePath() {
+  return path.join(app.getPath('userData'), 'window-state.json');
+}
+
+function loadWindowState() {
+  try {
+    const raw = fs.readFileSync(getWindowStatePath(), 'utf8');
+    const parsed = JSON.parse(raw);
+    return {
+      width: Number(parsed.width) || 1280,
+      height: Number(parsed.height) || 800,
+      x: typeof parsed.x === 'number' ? parsed.x : undefined,
+      y: typeof parsed.y === 'number' ? parsed.y : undefined,
+      isMaximized: parsed.isMaximized !== false,
+    };
+  } catch {
+    return { width: 1280, height: 800, isMaximized: true };
+  }
+}
+
+function saveWindowState(win) {
+  if (!win || win.isDestroyed()) return;
+  try {
+    const isMaximized = win.isMaximized();
+    const bounds = win.getNormalBounds();
+    fs.writeFileSync(
+      getWindowStatePath(),
+      JSON.stringify({ ...bounds, isMaximized }),
+      'utf8'
+    );
+  } catch {
+    // Ignore write failures
+  }
+}
+
 function createWindow(port) {
+  const winState = loadWindowState();
   mainWindow = new BrowserWindow({
-    width: 1280,
-    height: 800,
+    width: winState.width,
+    height: winState.height,
+    x: winState.x,
+    y: winState.y,
     minWidth: 1024,
     minHeight: 680,
+    show: false,
+    backgroundColor: '#0e345a',
     title: 'مكتبة الجمال - نظام المبيعات والحسابات',
     autoHideMenuBar: true,
+    titleBarStyle: 'hidden',
+    titleBarOverlay: {
+      color: '#0e345a',
+      symbolColor: '#ffffff',
+      height: 32,
+    },
     webPreferences: {
+      preload: path.join(__dirname, 'preload.cjs'),
       contextIsolation: true,
       nodeIntegration: false,
     },
+  });
+
+  mainWindow.once('ready-to-show', () => {
+    if (winState.isMaximized) {
+      mainWindow.maximize();
+    }
+    mainWindow.show();
+  });
+
+  mainWindow.on('close', () => {
+    saveWindowState(mainWindow);
+  });
+
+  mainWindow.webContents.on('before-input-event', (event, input) => {
+    if (input.type === 'keyDown' && input.key === 'F11') {
+      event.preventDefault();
+      mainWindow.setFullScreen(!mainWindow.isFullScreen());
+    }
   });
 
   mainWindow.webContents.setWindowOpenHandler(({ url }) => {
@@ -132,6 +197,32 @@ if (!gotTheLock) {
   });
 
   app.whenReady().then(async () => {
+    ipcMain.on('set-titlebar-overlay', (_event, options) => {
+      if (!mainWindow || mainWindow.isDestroyed() || !options) return;
+      try {
+        mainWindow.setTitleBarOverlay({
+          color: options.color || '#0e345a',
+          symbolColor: options.symbolColor || '#ffffff',
+          height: 32,
+        });
+      } catch {
+        // Ignore on platforms that do not support setTitleBarOverlay
+      }
+    });
+
+    ipcMain.handle('save-backup', async (_event, jsonString) => {
+      try {
+        const backupDir = path.join(app.getPath('userData'), 'backups');
+        fs.mkdirSync(backupDir, { recursive: true });
+        const today = new Date().toISOString().slice(0, 10);
+        fs.writeFileSync(path.join(backupDir, 'erp-latest-backup.json'), jsonString, 'utf8');
+        fs.writeFileSync(path.join(backupDir, `erp-backup-${today}.json`), jsonString, 'utf8');
+        return true;
+      } catch {
+        return false;
+      }
+    });
+
     const port = await startStaticServer();
     createWindow(port);
 
